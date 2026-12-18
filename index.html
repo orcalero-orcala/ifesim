@@ -10,9 +10,10 @@
   <script defer src="v5-layout.js?v=cabin-1"></script>
   <script defer src="flight.js?v=cabin-1"></script>
   <script defer src="seat-map.js?v=cabin-1"></script>
-  <script defer src="pairing.js?v=pair-1"></script>
-  <script defer src="passenger-pair.js?v=pair-1"></script>
-  <script defer src="app.js?v=pair-1"></script>
+  <script defer src="assets/peerjs.min.js"></script>
+  <script defer src="pairing.js?v=peer-2"></script>
+  <script defer src="passenger-pair.js?v=peer-2"></script>
+  <script defer src="app.js?v=peer-2"></script>
 </head>
 <body>
 <main id="screen">
@@ -91,6 +92,7 @@
   <output id="pair-code" aria-label="Pairing code" hidden></output>
   <p><a id="pair-admin-link" target="_blank" rel="noopener">Open /admin</a></p>
   <div id="pair-approval" hidden>
+    <p>Verification code <strong id="pair-verification"></strong></p>
     <button id="accept-pair" type="button">Approve device</button>
     <button id="decline-pair" type="button">Decline</button>
   </div>

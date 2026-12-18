@@ -337,13 +337,24 @@ const pairingForm = $("pair-login-form");
 const joinButton = pairingForm.querySelector('button[type="submit"]');
 const pairingInput = $("code-input");
 
-function endRemoteSession(message) {
+function endRemoteSession(message, notify = false) {
   const session = remoteSession;
   remoteSession = undefined;
   if (session) {
     clearTimeout(session.timeout);
     clearTimeout(session.pending?.timeout);
-    session.peer?.destroy();
+    const link = session.link;
+    const node = session.node;
+    if (notify && link?.open) {
+      link.send({type: "disconnect"});
+      setTimeout(() => {
+        link.close();
+        node?.close();
+      }, 60);
+    } else {
+      link?.close();
+      node?.close();
+    }
   }
   window.speechSynthesis?.cancel();
   remotePlaying = false;
@@ -353,13 +364,14 @@ function endRemoteSession(message) {
   joinButton.disabled = false;
   pairingInput.disabled = false;
   $("cancel-connect").hidden = true;
+  $("admin-verification-box").hidden = true;
   $("pair-login-status").textContent = message;
   pairingInput.focus();
 }
 
 function publishRemote(patch) {
   const session = remoteSession;
-  if (!session?.approved || !session.link.open || session.pending) return false;
+  if (!session?.approved || session.pending) return false;
   const requestId = ++remoteRequestId;
   const command = {...patch};
   if (command.safety) command.safety = true;
@@ -381,12 +393,12 @@ function onRemoteData(session, data) {
   if (remoteSession !== session) return;
   if (data?.type === "waiting") {
     clearTimeout(session.timeout);
-    session.timeout = setTimeout(() => endRemoteSession("This request expired. Try again with a current code."), 30000);
-    $("pair-login-status").textContent = "Waiting for approval on the passenger screen…";
+    session.timeout = setTimeout(() => endRemoteSession("This request expired. Try again with a current code.", true), 60000);
+    $("pair-login-status").textContent = "Compare the verification code, then approve on the passenger screen.";
     return;
   }
-  if (data?.type === "declined") {
-    endRemoteSession("The passenger screen declined the connection.");
+  if (data?.type === "declined" || data?.type === "disconnect") {
+    endRemoteSession(data.type === "declined" ? "The passenger screen declined the connection." : "The passenger screen disconnected.");
     return;
   }
   if (data?.type === "approved" && !session.approved && routeExists(data.state?.origin, data.state?.destination)) {
@@ -419,37 +431,54 @@ pairingForm.onsubmit = async (event) => {
   event.preventDefault();
   if (remoteSession || !/^[0-9]{6}$/.test(pairingInput.value)) return;
   const code = pairingInput.value;
-  const session = {};
+  const session = {verification: makeVerificationCode()};
   remoteSession = session;
   joinButton.disabled = pairingInput.disabled = true;
   $("cancel-connect").hidden = false;
-  $("pair-login-status").textContent = "Connecting to passenger screen…";
-  session.timeout = setTimeout(() => endRemoteSession("Connection timed out. Check the code and network."), 20000);
+  $("pair-login-status").textContent = "Connecting to PeerJS…";
+  const fail = (message = "Could not connect to the passenger screen. Check the code and try again.") => {
+    if (remoteSession === session) endRemoteSession(message);
+  };
+  session.timeout = setTimeout(() => fail("Connection timed out. Check the code and try again."), 18000);
   try {
-    const Peer = await loadPairingPeer();
-    if (remoteSession !== session) return;
-    const peer = new Peer();
-    session.peer = peer;
-    const fail = (message) => {
-      if (remoteSession === session) endRemoteSession(message);
-    };
-    peer.on("error", (error) => fail(error.type === "peer-unavailable"
-      ? "Code not found. Generate a new code on the passenger screen."
-      : "Could not connect. Check both devices’ network and try again."));
-    peer.on("open", () => {
-      if (remoteSession !== session) return;
-      const link = peer.connect(pairingPeerId(code), {reliable: true, serialization: "json"});
-      session.link = link;
-      link.on("data", (data) => onRemoteData(session, data));
-      link.on("close", () => fail("Passenger screen disconnected. Enter a new code to reconnect."));
-      link.on("error", () => fail("Connection lost. Enter a new code to reconnect."));
+    session.node = openPeerNode(null, {
+      onError: (err) => {
+        if (remoteSession !== session) return;
+        if (err?.type === "peer-unavailable") {
+          fail("No passenger screen found for that code. Check the code and try again.");
+        } else if (!session.approved) {
+          fail();
+        }
+      }
     });
-  } catch {
-    if (remoteSession === session) endRemoteSession("Could not start pairing. Try again.");
-  }
+    await session.node.ready;
+    if (remoteSession !== session) return;
+    $("pair-login-status").textContent = "Connecting to passenger screen…";
+    const conn = session.node.peer.connect(passengerPeerId(code), {reliable: true, serialization: "json"});
+    if (!conn) {
+      fail();
+      return;
+    }
+    session.link = watchPeerConnection(conn, {
+      openTimeoutMs: 15000,
+      onOpen: () => {
+        if (remoteSession !== session) return;
+        $("admin-verification-code").textContent = session.verification;
+        $("admin-verification-box").hidden = false;
+        $("pair-login-status").textContent = "Waiting for the passenger screen to respond…";
+        session.link.send({type: "hello", verification: session.verification});
+      },
+      onData: (data) => onRemoteData(session, data),
+      onClose: () => {
+        if (remoteSession !== session) return;
+        fail(session.approved ? "The passenger screen disconnected." : "Could not connect to the passenger screen. Check the code and try again.");
+      },
+      onError: () => fail()
+    });
+  } catch { fail(); }
 };
-$("cancel-connect").onclick = () => endRemoteSession("Pairing cancelled.");
-$("end-remote-session").onclick = () => endRemoteSession("Disconnected from the passenger screen.");
+$("cancel-connect").onclick = () => endRemoteSession("Pairing cancelled.", true);
+$("end-remote-session").onclick = () => endRemoteSession("Disconnected from the passenger screen.", true);
 
 fillFlightForm();
 if (isRemoteAdmin) {

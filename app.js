@@ -531,7 +531,7 @@ safetyVideo.addEventListener("pause", () => {
 });
 safetyScreen.addEventListener("contextmenu", (event) => event.preventDefault());
 
-function receive(next) {
+function receive(next, {echoRemote = true} = {}) {
   if (!next || !routeExists(next.origin, next.destination)) return;
   if (state.reset === next.reset && fields.every(field => state[field] === next[field]) && state.pa === next.pa && state.locked === next.locked && state.safety === next.safety) return;
   const reset = state.reset !== next.reset;
@@ -542,7 +542,7 @@ function receive(next) {
     else { home(); welcome(); }
   }
   update();
-  sendRemoteState();
+  if (echoRemote) sendRemoteState();
   return true;
 }
 

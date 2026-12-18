@@ -9,13 +9,23 @@ const regeneratePair = $("regenerate-pair");
 const codeLifetime = 5 * 60 * 1000;
 let passengerPair;
 
-function closePassengerPair(message) {
+function closePassengerPair(message, notify = false) {
   const session = passengerPair;
   passengerPair = undefined;
   if (session) {
     clearTimeout(session.timeout);
-    clearTimeout(session.approvalTimeout);
-    session.peer?.destroy();
+    const link = session.attempt?.link;
+    const node = session.node;
+    if (notify && session.approved && link?.open) {
+      link.send({type: "disconnect"});
+      setTimeout(() => {
+        link.close();
+        node?.close();
+      }, 60);
+    } else {
+      closePairAttempt(session);
+      node?.close();
+    }
   }
   codeOutput.hidden = true;
   pairApproval.hidden = true;
@@ -24,94 +34,119 @@ function closePassengerPair(message) {
   pairStatus.textContent = message || "";
 }
 
+function closePairAttempt(session) {
+  const attempt = session.attempt;
+  session.attempt = undefined;
+  if (!attempt) return;
+  clearTimeout(attempt.timeout);
+  attempt.link?.close();
+}
+
+function readyForCode() {
+  pairApproval.hidden = true;
+  pairStatus.textContent = words("Enter this code on the other device.", "Masukkan kode ini di perangkat lain.");
+}
+
 async function startPassengerPair() {
   closePassengerPair();
   const session = {};
   passengerPair = session;
-  pairStatus.textContent = words("Creating a pairing code…", "Membuat kode pairing…");
-  try {
-    const Peer = await loadPairingPeer();
+  pairStatus.textContent = words("Connecting to PeerJS…", "Menghubungkan ke PeerJS…");
+
+  for (let tries = 0; tries < 3; tries++) {
     if (passengerPair !== session) return;
-    registerPassengerPeer(session, Peer, 0);
-  } catch {
-    if (passengerPair === session) closePassengerPair(words("Could not start pairing. Try again.", "Pairing gagal dimulai. Coba lagi."));
+    session.code = pairingCode();
+    const node = openPeerNode(passengerPeerId(session.code), {
+      autoReconnect: true,
+      onConnection: (conn) => acceptPairRequest(session, conn),
+      onError: () => {
+        if (passengerPair !== session || session.approved) return;
+        closePassengerPair(words("PeerJS connection failed. Try again.", "Koneksi PeerJS gagal. Coba lagi."));
+      }
+    });
+    session.node = node;
+    try {
+      await node.ready;
+      if (passengerPair !== session) {
+        node.close();
+        return;
+      }
+      session.expires = Date.now() + codeLifetime;
+      session.timeout = setTimeout(() => {
+        if (passengerPair === session) closePassengerPair(words("Code expired. Generate a new one.", "Kode kedaluwarsa. Buat kode baru."));
+      }, codeLifetime);
+      codeOutput.value = session.code;
+      codeOutput.hidden = false;
+      readyForCode();
+      return;
+    } catch (err) {
+      node.close();
+      if (session.node === node) session.node = undefined;
+      if (err?.type === "unavailable-id" && tries < 2) continue;
+      if (passengerPair === session) {
+        closePassengerPair(words("PeerJS is unavailable. Check your internet and try again.", "PeerJS tidak tersedia. Periksa internet dan coba lagi."));
+      }
+      return;
+    }
   }
 }
 
-function registerPassengerPeer(session, Peer, attempt) {
-  const code = pairingCode();
-  const peer = new Peer(pairingPeerId(code));
-  session.peer = peer;
-  clearTimeout(session.timeout);
-  session.timeout = setTimeout(() => {
-    closePassengerPair(words("Pairing timed out. Generate a new code.", "Waktu pairing habis. Buat kode baru."));
-  }, 15000);
-  peer.on("open", () => {
-    if (passengerPair !== session || session.peer !== peer) return;
-    clearTimeout(session.timeout);
-    session.expires = Date.now() + codeLifetime;
-    session.timeout = setTimeout(() => {
-      closePassengerPair(words("Code expired. Generate a new one.", "Kode kedaluwarsa. Buat kode baru."));
-    }, codeLifetime);
-    codeOutput.value = code;
-    codeOutput.hidden = false;
-    pairStatus.textContent = words("Enter this code on the other device.", "Masukkan kode ini di perangkat lain.");
-  });
-  peer.on("connection", (link) => acceptPairRequest(session, link));
-  peer.on("error", (error) => {
-    if (passengerPair !== session || session.peer !== peer || session.approved) return;
-    if (error.type === "unavailable-id" && attempt < 3) {
-      peer.destroy();
-      registerPassengerPeer(session, Peer, attempt + 1);
-      return;
-    }
-    closePassengerPair(words("Pairing server unavailable. Try again.", "Server pairing tidak tersedia. Coba lagi."));
-  });
-}
-
-function acceptPairRequest(session, link) {
-  if (passengerPair !== session || session.link || Date.now() >= (session.expires || 0)) {
-    link.close();
+function acceptPairRequest(session, conn) {
+  if (passengerPair !== session || session.attempt || !pairDialog.open || Date.now() >= (session.expires || 0)) {
+    try { conn.close(); } catch { /* Ignore close errors. */ }
     return;
   }
-  session.link = link;
-  const releaseRequest = () => {
-    if (passengerPair !== session || session.link !== link) return;
+  const attempt = {};
+  session.attempt = attempt;
+  const failAttempt = () => {
+    if (passengerPair !== session || session.attempt !== attempt) return;
     if (session.approved) {
-      closePassengerPair(words("Admin device disconnected.", "Perangkat Admin terputus."));
-      return;
+      closePassengerPair(words("Admin connection lost.", "Koneksi Admin terputus."));
+    } else {
+      closePairAttempt(session);
+      readyForCode();
     }
-    clearTimeout(session.approvalTimeout);
-    session.link = undefined;
-    pairApproval.hidden = true;
-    pairStatus.textContent = words("Enter this code on the other device.", "Masukkan kode ini di perangkat lain.");
-    link.close();
   };
-  session.approvalTimeout = setTimeout(releaseRequest, 30000);
-  link.on("open", () => {
-    if (passengerPair !== session || session.link !== link || !pairDialog.open || Date.now() >= session.expires) {
-      releaseRequest();
-      return;
-    }
-    link.send({type: "waiting"});
+  attempt.timeout = setTimeout(failAttempt, 20000);
+  attempt.link = watchPeerConnection(conn, {
+    openTimeoutMs: 15000,
+    onOpen: () => {
+      if (passengerPair !== session || session.attempt !== attempt) return;
+      pairStatus.textContent = words("Admin device connecting…", "Perangkat Admin sedang terhubung…");
+    },
+    onData: (data) => onPairMessage(session, attempt, data),
+    onClose: failAttempt,
+    onError: failAttempt
+  });
+}
+
+function onPairMessage(session, attempt, data) {
+  if (passengerPair !== session || session.attempt !== attempt) return;
+  if (data?.type === "disconnect") {
+    if (session.approved) closePassengerPair(words("Admin device disconnected.", "Perangkat Admin terputus."));
+    else { closePairAttempt(session); readyForCode(); }
+    return;
+  }
+  if (!session.approved && data?.type === "hello" && Date.now() < session.expires &&
+      typeof data.verification === "string" && /^[0-9A-F]{4}–[0-9A-F]{4}$/.test(data.verification)) {
+    clearTimeout(attempt.timeout);
+    attempt.ready = true;
+    $("pair-verification").textContent = data.verification;
     pairApproval.hidden = false;
-    pairStatus.textContent = words("Approve the device you just connected.", "Setujui perangkat yang baru Anda hubungkan.");
-  });
-  link.on("data", (data) => {
-    if (passengerPair !== session || !session.approved || session.link !== link || data?.type !== "command") return;
-    if (!Number.isSafeInteger(data.requestId)) return;
-    const next = remoteFlightState(data.patch);
-    if (!next) {
-      sendRemoteState({requestId: data.requestId, error: "The passenger screen could not apply that change."});
-      return;
-    }
-    writeStorage(storageKey, next);
-    receive(next);
-    channel?.postMessage({type: "state", state});
-    sendRemoteState({requestId: data.requestId});
-  });
-  link.on("close", releaseRequest);
-  link.on("error", releaseRequest);
+    pairStatus.textContent = words("Compare the verification code with the Admin device.", "Cocokkan kode verifikasi dengan perangkat Admin.");
+    attempt.link.send({type: "waiting"});
+    return;
+  }
+  if (!session.approved || data?.type !== "command" || !Number.isSafeInteger(data.requestId)) return;
+  const next = remoteFlightState(data.patch);
+  if (!next) {
+    sendRemoteState({requestId: data.requestId, error: "The passenger screen could not apply that change."});
+    return;
+  }
+  writeStorage(storageKey, next);
+  receive(next, {echoRemote: false});
+  channel?.postMessage({type: "state", state});
+  sendRemoteState({requestId: data.requestId});
 }
 
 function remoteFlightState(patch) {
@@ -145,7 +180,7 @@ function remoteFlightState(patch) {
 
 function sendRemoteState(details = {}) {
   const session = passengerPair;
-  if (session?.approved && session.link.open) session.link.send({type: "state", state, playing: !safetyScreen.hidden, ...details});
+  if (session?.approved) session.attempt.link.send({type: "state", state, playing: !safetyScreen.hidden, ...details});
 }
 
 function openPassengerPair() {
@@ -164,29 +199,24 @@ function openPassengerPair() {
 
 $("accept-pair").onclick = () => {
   const session = passengerPair;
-  if (!session?.link?.open || Date.now() >= session.expires) return;
+  if (!session?.attempt?.ready || Date.now() >= session.expires) return;
   session.approved = true;
   clearTimeout(session.timeout);
-  clearTimeout(session.approvalTimeout);
-  session.link.send({type: "approved", state, playing: !safetyScreen.hidden});
-  session.peer.disconnect();
+  clearTimeout(session.attempt.timeout);
+  session.attempt.link.send({type: "approved", state, playing: !safetyScreen.hidden});
   codeOutput.hidden = true;
   pairApproval.hidden = true;
   pairDialog.close();
 };
 $("decline-pair").onclick = () => {
   const session = passengerPair;
-  if (!session?.link) return;
-  session.link.send({type: "declined"});
-  clearTimeout(session.approvalTimeout);
-  const link = session.link;
-  session.link = undefined;
-  pairApproval.hidden = true;
-  pairStatus.textContent = words("Request declined. This code is still available.", "Permintaan ditolak. Kode ini masih berlaku.");
-  link.close();
+  if (!session?.attempt) return;
+  session.attempt.link.send({type: "declined"});
+  closePairAttempt(session);
+  readyForCode();
 };
 regeneratePair.onclick = startPassengerPair;
-pairDisconnect.onclick = () => closePassengerPair(words("Admin device disconnected.", "Perangkat Admin terputus."));
+pairDisconnect.onclick = () => closePassengerPair(words("Admin device disconnected.", "Perangkat Admin terputus."), true);
 pairDialog.addEventListener("close", () => {
   if (!passengerPair?.approved) closePassengerPair();
 });

@@ -7,8 +7,9 @@
   <link rel="stylesheet" href="../admin.css?v=pair-1">
   <script defer src="../flight.js?v=cabin-1"></script>
   <script defer src="../seat-map.js?v=cabin-1"></script>
-  <script defer src="../pairing.js?v=pair-1"></script>
-  <script defer src="../admin.js?v=pair-1"></script>
+  <script defer src="../assets/peerjs.min.js"></script>
+  <script defer src="../pairing.js?v=peer-2"></script>
+  <script defer src="../admin.js?v=peer-2"></script>
 </head>
 <body>
   <main>
@@ -19,6 +20,7 @@
         <div class="actions"><input id="code-input" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="123456" required><button class="primary" type="submit">Connect</button><button id="cancel-connect" type="button" hidden>Cancel</button></div>
       </form>
       <p id="pair-login-status" role="status"></p>
+      <p id="admin-verification-box" hidden>Verification code <strong id="admin-verification-code"></strong></p>
     </section>
     <section id="crew" hidden>
       <header><h1 tabindex="-1">IFE Control Panel</h1><p id="connection-status" role="status"></p><button id="end-remote-session" type="button" hidden>Disconnect</button><p id="command-status" role="status"></p></header>
