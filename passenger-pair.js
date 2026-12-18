@@ -16,15 +16,18 @@ function closePassengerPair(message, notify = false) {
     clearTimeout(session.timeout);
     const link = session.attempt?.link;
     const node = session.node;
+    const mqtt = session.mqtt;
     if (notify && session.approved && link?.open) {
       link.send({type: "disconnect"});
       setTimeout(() => {
         link.close();
         node?.close();
+        mqtt?.close();
       }, 60);
     } else {
       closePairAttempt(session);
       node?.close();
+      mqtt?.close();
     }
   }
   codeOutput.hidden = true;
@@ -59,7 +62,6 @@ async function startPassengerPair() {
     const node = openPeerNode(passengerPeerId(session.code), {
       autoReconnect: true,
       onConnection: (conn) => acceptPairRequest(session, conn),
-      onRelayData: (srcPeerId, data) => handlePassengerRelay(session, srcPeerId, data),
       onError: () => {
         if (passengerPair !== session || session.approved) return;
         closePassengerPair(words("PeerJS connection failed. Try again.", "Koneksi PeerJS gagal. Coba lagi."));
@@ -72,6 +74,16 @@ async function startPassengerPair() {
         node.close();
         return;
       }
+      session.mqtt = openMqttRelay(
+        passengerMqttTopic(session.code),
+        (data) => handlePassengerMqtt(session, data),
+        () => {
+          if (passengerPair === session && session.approved && session.attempt?.isMqtt) {
+            closePassengerPair(words("Admin connection lost.", "Koneksi Admin terputus."));
+          }
+        }
+      );
+      session.mqtt.ready.catch(() => {});
       session.expires = Date.now() + codeLifetime;
       session.timeout = setTimeout(() => {
         if (passengerPair === session) closePassengerPair(words("Code expired. Generate a new one.", "Kode kedaluwarsa. Buat kode baru."));
@@ -110,9 +122,6 @@ function acceptPairRequest(session, conn) {
   };
   attempt.timeout = setTimeout(failAttempt, 20000);
   attempt.link = watchPeerConnection(conn, {
-    node: session.node,
-    remotePeerId: conn.peer,
-    relayFallbackMs: 0,
     openTimeoutMs: 15000,
     onOpen: () => {
       if (passengerPair !== session || session.attempt !== attempt) return;
@@ -124,16 +133,22 @@ function acceptPairRequest(session, conn) {
   });
 }
 
-function handlePassengerRelay(session, srcPeerId, data) {
-  if (passengerPair !== session || !srcPeerId) return;
-  if (session.attempt) {
-    if (session.attempt.remotePeerId === srcPeerId) {
-      session.attempt.link?.deliverRelayData(data);
+function handlePassengerMqtt(session, data) {
+  if (passengerPair !== session || typeof data?.replyTo !== "string" ||
+      !data.replyTo.startsWith("garuda-ife/pair/v1/admin/")) return;
+
+  if (session.attempt?.isMqtt) {
+    if (session.attempt.replyTo === data.replyTo) {
+      onPairMessage(session, session.attempt, data);
     }
     return;
   }
-  if (!pairDialog.open || Date.now() >= (session.expires || 0)) return;
-  const attempt = {remotePeerId: srcPeerId};
+
+  if (session.approved || !pairDialog.open || Date.now() >= (session.expires || 0) || data.type !== "hello") return;
+  closePairAttempt(session);
+
+  const replyTo = data.replyTo;
+  const attempt = {isMqtt: true, replyTo};
   session.attempt = attempt;
   attempt.timeout = setTimeout(() => {
     if (passengerPair === session && session.attempt === attempt && !session.approved) {
@@ -142,12 +157,11 @@ function handlePassengerRelay(session, srcPeerId, data) {
     }
   }, 20000);
   attempt.link = {
-    get open() { return passengerPair === session && session.attempt === attempt; },
-    deliverRelayData(msg) { onPairMessage(session, attempt, msg); },
-    send(msg) { return session.node?.sendRelay(srcPeerId, msg) || false; },
+    get open() { return Boolean(session.mqtt?.open); },
+    send(msg) { return session.mqtt?.publish(replyTo, msg) || false; },
     close() {}
   };
-  attempt.link.deliverRelayData(data);
+  onPairMessage(session, attempt, data);
 }
 
 function onPairMessage(session, attempt, data) {
@@ -233,6 +247,7 @@ $("accept-pair").onclick = () => {
   session.approved = true;
   clearTimeout(session.timeout);
   clearTimeout(session.attempt.timeout);
+  if (!session.attempt.isMqtt) session.mqtt?.close();
   session.attempt.link.send({type: "approved", state, playing: !safetyScreen.hidden});
   codeOutput.hidden = true;
   pairApproval.hidden = true;

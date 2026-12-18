@@ -443,12 +443,6 @@ pairingForm.onsubmit = async (event) => {
   try {
     const targetPeerId = passengerPeerId(code);
     session.node = openPeerNode(null, {
-      autoReconnect: true,
-      onRelayData: (srcPeerId, data) => {
-        if (remoteSession === session && srcPeerId === targetPeerId) {
-          session.link?.deliverRelayData(data);
-        }
-      },
       onError: (err) => {
         if (remoteSession !== session) return;
         if (!session.approved) fail(formatPairError(err));
@@ -463,8 +457,8 @@ pairingForm.onsubmit = async (event) => {
       return;
     }
     session.link = watchPeerConnection(conn, {
-      node: session.node,
-      remotePeerId: targetPeerId,
+      relaySubscribeTopic: adminMqttTopic(),
+      relayTargetTopic: passengerMqttTopic(code),
       relayFallbackMs: 4500,
       openTimeoutMs: 15000,
       onOpen: () => {

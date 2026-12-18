@@ -1,7 +1,14 @@
 "use strict";
 
 const pairPeerPrefix = "garuda-ife-pair-v1-";
+const pairMqttBrokers = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt"
+];
 const pairDebug = new URLSearchParams(location.search).has("debug");
+const pairUtf8 = new TextEncoder();
+const pairUnutf8 = new TextDecoder();
+
 const pairPeerOptions = {
   host: "0.peerjs.com",
   port: 443,
@@ -30,6 +37,16 @@ function passengerPeerId(code) {
   return pairPeerPrefix + code;
 }
 
+function passengerMqttTopic(code) {
+  return "garuda-ife/pair/v1/code/" + code;
+}
+
+function adminMqttTopic() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  const id = Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("");
+  return "garuda-ife/pair/v1/admin/" + id;
+}
+
 function makeVerificationCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(4));
   const hex = Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("").toUpperCase();
@@ -42,8 +59,185 @@ function formatPairError(err) {
   if (type === "webrtc-failed") return "Koneksi WebRTC/ICE gagal.";
   if (type === "connection-timeout") return "Koneksi timeout (tidak ada respons dari perangkat tujuan).";
   if (type === "server-timeout") return "Server PeerJS (0.peerjs.com) tidak merespons.";
+  if (type === "relay-failed") return "Relay WSS gagal terhubung. Periksa koneksi internet.";
   if (type === "network" || type === "socket-error" || type === "server-error") return "Gagal terhubung ke server PeerJS (" + type + ").";
   return "Koneksi gagal (" + type + ").";
+}
+
+function mqttEncodeString(str) {
+  const bytes = pairUtf8.encode(str);
+  return [(bytes.length >> 8) & 255, bytes.length & 255, ...bytes];
+}
+
+function mqttEncodeLength(len) {
+  const out = [];
+  do {
+    let digit = len % 128;
+    len = Math.floor(len / 128);
+    if (len > 0) digit |= 128;
+    out.push(digit);
+  } while (len > 0);
+  return out;
+}
+
+function mqttPacket(headerByte, body) {
+  return new Uint8Array([headerByte, ...mqttEncodeLength(body.length), ...body]);
+}
+
+function openMqttRelay(subscribeTopic, onMessage, onFailure) {
+  let closed = false;
+  let activeWs = null;
+  let pingTimer = null;
+  let subscribed = false;
+
+  const connectBroker = (brokerIndex) => new Promise((resolve, reject) => {
+    if (closed) {
+      reject(new Error("closed"));
+      return;
+    }
+    const url = pairMqttBrokers[brokerIndex];
+    pairLog("Connecting MQTT relay:", url);
+    let settled = false;
+    let ws;
+    try {
+      ws = new WebSocket(url, "mqtt");
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    ws.binaryType = "arraybuffer";
+    activeWs = ws;
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        try { ws.close(); } catch { /* Ignore close errors. */ }
+        reject(new Error("MQTT relay timeout"));
+      }
+    }, 6000);
+
+    ws.onopen = () => {
+      if (closed) {
+        try { ws.close(); } catch { /* Ignore close errors. */ }
+        return;
+      }
+      const cid = "ife_" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => n.toString(16).padStart(2, "0")).join("");
+      ws.send(mqttPacket(0x10, [...mqttEncodeString("MQTT"), 4, 2, 0, 60, ...mqttEncodeString(cid)]));
+    };
+
+    ws.onmessage = (event) => {
+      if (closed) return;
+      const buf = new Uint8Array(event.data);
+      let offset = 0;
+      while (offset < buf.length) {
+        const header = buf[offset++];
+        const pktType = header >> 4;
+        let multiplier = 1;
+        let remLen = 0;
+        let byte;
+        do {
+          if (offset >= buf.length) return;
+          byte = buf[offset++];
+          remLen += (byte & 127) * multiplier;
+          multiplier *= 128;
+        } while (byte & 128);
+        const end = offset + remLen;
+        if (end > buf.length) return;
+
+        if (pktType === 2) {
+          ws.send(mqttPacket(0x82, [0, 1, ...mqttEncodeString(subscribeTopic), 0]));
+        } else if (pktType === 9) {
+          if (!settled) {
+            settled = true;
+            subscribed = true;
+            clearTimeout(timer);
+            pairLog("MQTT relay ready on", subscribeTopic);
+            pingTimer = setInterval(() => {
+              if (!closed && ws.readyState === WebSocket.OPEN) {
+                try { ws.send(new Uint8Array([0xc0, 0x00])); } catch { /* Ignore ping errors. */ }
+              }
+            }, 25000);
+            resolve();
+          }
+        } else if (pktType === 3) {
+          let p = offset;
+          const topicLen = (buf[p] << 8) | buf[p + 1];
+          p += 2 + topicLen;
+          if ((header & 0x06) !== 0) p += 2;
+          if (p <= end) {
+            try {
+              const payload = JSON.parse(pairUnutf8.decode(buf.subarray(p, end)));
+              pairLog("MQTT data received:", payload?.type || typeof payload);
+              onMessage?.(payload);
+            } catch { /* Ignore malformed packets. */ }
+          }
+        }
+        offset = end;
+      }
+    };
+
+    ws.onerror = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error("MQTT relay error"));
+      }
+    };
+
+    ws.onclose = () => {
+      clearInterval(pingTimer);
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error("MQTT relay closed"));
+      } else if (!closed && subscribed) {
+        pairLog("MQTT relay disconnected");
+        onFailure?.();
+      }
+    };
+  });
+
+  const ready = (async () => {
+    for (let i = 0; i < pairMqttBrokers.length; i++) {
+      try {
+        await connectBroker(i);
+        return;
+      } catch {
+        if (closed) throw new Error("closed");
+      }
+    }
+    const err = new Error("All MQTT relays failed");
+    err.type = "relay-failed";
+    throw err;
+  })();
+
+  return {
+    ready,
+    get open() {
+      return !closed && subscribed && activeWs?.readyState === WebSocket.OPEN;
+    },
+    publish(topic, data) {
+      if (closed || !subscribed || activeWs?.readyState !== WebSocket.OPEN) return false;
+      try {
+        const body = pairUtf8.encode(JSON.stringify(data));
+        pairLog("MQTT data sent:", data?.type || typeof data);
+        activeWs.send(mqttPacket(0x30, [...mqttEncodeString(topic), ...body]));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      clearInterval(pingTimer);
+      if (activeWs && activeWs.readyState === WebSocket.OPEN) {
+        try { activeWs.send(new Uint8Array([0xe0, 0x00])); } catch { /* Ignore disconnect errors. */ }
+      }
+      try { activeWs?.close(); } catch { /* Ignore close errors. */ }
+      activeWs = null;
+    }
+  };
 }
 
 function openPeerNode(id, handlers = {}) {
@@ -51,7 +245,6 @@ function openPeerNode(id, handlers = {}) {
     return {
       peer: null,
       ready: Promise.reject(new Error("PeerJS library is not loaded.")),
-      sendRelay() { return false; },
       close() {}
     };
   }
@@ -60,16 +253,6 @@ function openPeerNode(id, handlers = {}) {
   let closed = false;
   let opened = false;
   let expire;
-
-  const origHandleMessage = peer._handleMessage.bind(peer);
-  peer._handleMessage = (msg) => {
-    if (!closed && msg?.payload && Object.hasOwn(msg.payload, "ife")) {
-      pairLog("Relay data received from", msg.src, msg.payload.ife?.type || typeof msg.payload.ife);
-      handlers.onRelayData?.(msg.src, msg.payload.ife);
-      return;
-    }
-    return origHandleMessage(msg);
-  };
 
   const ready = new Promise((resolve, reject) => {
     expire = setTimeout(() => {
@@ -118,20 +301,6 @@ function openPeerNode(id, handlers = {}) {
   return {
     peer,
     ready,
-    sendRelay(targetPeerId, data) {
-      if (closed || peer.destroyed || peer.disconnected || !targetPeerId) return false;
-      try {
-        pairLog("Relay data sent to", targetPeerId, data?.type || typeof data);
-        peer.socket.send({
-          type: "CANDIDATE",
-          dst: targetPeerId,
-          payload: {ife: data}
-        });
-        return true;
-      } catch {
-        return false;
-      }
-    },
     close() {
       if (closed) return;
       closed = true;
@@ -144,37 +313,63 @@ function openPeerNode(id, handlers = {}) {
 function watchPeerConnection(conn, handlers = {}) {
   let closed = false;
   let opened = Boolean(conn.open);
-  let relayMode = false;
+  let relay = null;
+  let switchingToRelay = false;
   const fallbackMs = handlers.relayFallbackMs ?? 4500;
   const timeoutMs = handlers.openTimeoutMs ?? 15000;
   let fallbackTimer;
   let openTimer;
 
-  const activateRelay = (reason) => {
-    if (closed || opened || relayMode) return false;
-    if (!handlers.node || !handlers.remotePeerId) return false;
-    relayMode = true;
+  const activateRelay = async (reason) => {
+    if (closed || opened || relay || switchingToRelay) return;
+    if (!handlers.relaySubscribeTopic || !handlers.relayTargetTopic) return;
+    switchingToRelay = true;
     clearTimeout(fallbackTimer);
     clearTimeout(openTimer);
-    pairLog("Switching to PeerJS WebSocket relay:", reason);
+    pairLog("Switching to WSS relay:", reason);
     try { conn.close(); } catch { /* Ignore WebRTC teardown errors. */ }
-    handlers.onOpen?.("relay");
-    return true;
+
+    const mqtt = openMqttRelay(
+      handlers.relaySubscribeTopic,
+      (data) => {
+        if (!closed) handlers.onData?.(data);
+      },
+      () => {
+        if (!closed) {
+          const err = new Error("WSS relay disconnected.");
+          err.type = "relay-failed";
+          fail(err);
+        }
+      }
+    );
+    try {
+      await mqtt.ready;
+      if (closed) {
+        mqtt.close();
+        return;
+      }
+      relay = mqtt;
+      handlers.onOpen?.("relay");
+    } catch (err) {
+      mqtt.close();
+      fail(err);
+    }
   };
 
   const fail = (err) => {
-    if (closed || relayMode) return;
+    if (closed) return;
     closed = true;
     clearTimeout(fallbackTimer);
     clearTimeout(openTimer);
     pairLog("Connection failed:", err?.type || err?.message || err);
     try { conn.close(); } catch { /* Ignore close errors. */ }
+    relay?.close();
     handlers.onError?.(err);
   };
 
-  if (!opened && fallbackMs > 0 && handlers.node && handlers.remotePeerId) {
+  if (!opened && fallbackMs > 0 && handlers.relaySubscribeTopic && handlers.relayTargetTopic) {
     fallbackTimer = setTimeout(() => {
-      if (!opened && !closed && !relayMode) {
+      if (!opened && !closed && !relay && !switchingToRelay) {
         activateRelay("WebRTC ICE took too long");
       }
     }, fallbackMs);
@@ -182,7 +377,7 @@ function watchPeerConnection(conn, handlers = {}) {
 
   if (!opened && timeoutMs > 0) {
     openTimer = setTimeout(() => {
-      if (!opened && !closed && !relayMode) {
+      if (!opened && !closed && !relay && !switchingToRelay) {
         const err = new Error("PeerJS connection timed out.");
         err.type = "connection-timeout";
         fail(err);
@@ -191,7 +386,7 @@ function watchPeerConnection(conn, handlers = {}) {
   }
 
   const handleOpen = () => {
-    if (closed || opened || relayMode) return;
+    if (closed || opened || relay || switchingToRelay) return;
     opened = true;
     clearTimeout(fallbackTimer);
     clearTimeout(openTimer);
@@ -203,14 +398,14 @@ function watchPeerConnection(conn, handlers = {}) {
   conn.on("open", handleOpen);
 
   conn.on("data", (data) => {
-    if (!closed && !relayMode) {
+    if (!closed && !relay && !switchingToRelay) {
       pairLog("Data received:", data?.type || typeof data);
       handlers.onData?.(data);
     }
   });
 
   conn.on("close", () => {
-    if (closed || relayMode) return;
+    if (closed || relay || switchingToRelay) return;
     closed = true;
     clearTimeout(fallbackTimer);
     clearTimeout(openTimer);
@@ -219,16 +414,22 @@ function watchPeerConnection(conn, handlers = {}) {
   });
 
   conn.on("error", (err) => {
-    if (relayMode) return;
-    if (!opened && activateRelay(err?.type || "conn error")) return;
+    if (relay || switchingToRelay) return;
+    if (!opened && handlers.relaySubscribeTopic) {
+      activateRelay(err?.type || "conn error");
+      return;
+    }
     fail(err);
   });
 
   conn.on("iceStateChanged", (state) => {
-    if (closed || relayMode) return;
+    if (closed || relay || switchingToRelay) return;
     pairLog("ICE state:", state);
     if (state === "failed" || (!opened && state === "closed")) {
-      if (!opened && activateRelay("ICE " + state)) return;
+      if (!opened && handlers.relaySubscribeTopic) {
+        activateRelay("ICE " + state);
+        return;
+      }
       const err = new Error("WebRTC connection failed.");
       err.type = "webrtc-failed";
       fail(err);
@@ -237,22 +438,16 @@ function watchPeerConnection(conn, handlers = {}) {
 
   return {
     get open() {
-      return !closed && (relayMode || Boolean(conn.open));
-    },
-    get isRelay() {
-      return relayMode;
-    },
-    promoteToRelay() {
-      return activateRelay("remote peer used relay");
-    },
-    deliverRelayData(data) {
-      if (closed) return;
-      if (!opened && !relayMode) activateRelay("incoming relay packet");
-      handlers.onData?.(data);
+      return !closed && (Boolean(relay?.open) || Boolean(conn.open));
     },
     send(data) {
       if (closed) return false;
-      if (relayMode) return handlers.node.sendRelay(handlers.remotePeerId, data);
+      if (relay) {
+        return relay.publish(handlers.relayTargetTopic, {
+          ...data,
+          replyTo: handlers.relaySubscribeTopic
+        });
+      }
       if (!conn.open) return false;
       try {
         pairLog("Data sent:", data?.type || typeof data);
@@ -268,6 +463,7 @@ function watchPeerConnection(conn, handlers = {}) {
       clearTimeout(fallbackTimer);
       clearTimeout(openTimer);
       try { conn.close(); } catch { /* Ignore close errors. */ }
+      relay?.close();
     }
   };
 }
