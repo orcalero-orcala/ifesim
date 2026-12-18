@@ -499,7 +499,7 @@ document.addEventListener("keydown", event => {
     return;
   }
   if (!cover.hidden && cover.dataset.page === "welcome" && !["Tab", "Shift", "Control", "Alt", "Meta", "Escape"].includes(event.key) &&
-      !/^Fd+$/.test(event.key) && !event.target.closest("#fullscreen-toggle")) {
+      !/^F[0-9]+$/.test(event.key) && !event.target.closest("#fullscreen-toggle")) {
     event.preventDefault();
     personal();
     return;
