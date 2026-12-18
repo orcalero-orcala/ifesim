@@ -441,7 +441,14 @@ pairingForm.onsubmit = async (event) => {
   };
   session.timeout = setTimeout(() => fail("Connection timed out. Check the code and try again."), 18000);
   try {
+    const targetPeerId = passengerPeerId(code);
     session.node = openPeerNode(null, {
+      autoReconnect: true,
+      onRelayData: (srcPeerId, data) => {
+        if (remoteSession === session && srcPeerId === targetPeerId) {
+          session.link?.deliverRelayData(data);
+        }
+      },
       onError: (err) => {
         if (remoteSession !== session) return;
         if (!session.approved) fail(formatPairError(err));
@@ -450,12 +457,15 @@ pairingForm.onsubmit = async (event) => {
     await session.node.ready;
     if (remoteSession !== session) return;
     $("pair-login-status").textContent = "Connecting to passenger screen…";
-    const conn = session.node.peer.connect(passengerPeerId(code), {reliable: true, serialization: "json"});
+    const conn = session.node.peer.connect(targetPeerId, {reliable: true, serialization: "json"});
     if (!conn) {
       fail();
       return;
     }
     session.link = watchPeerConnection(conn, {
+      node: session.node,
+      remotePeerId: targetPeerId,
+      relayFallbackMs: 4500,
       openTimeoutMs: 15000,
       onOpen: () => {
         if (remoteSession !== session) return;

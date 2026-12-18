@@ -59,6 +59,7 @@ async function startPassengerPair() {
     const node = openPeerNode(passengerPeerId(session.code), {
       autoReconnect: true,
       onConnection: (conn) => acceptPairRequest(session, conn),
+      onRelayData: (srcPeerId, data) => handlePassengerRelay(session, srcPeerId, data),
       onError: () => {
         if (passengerPair !== session || session.approved) return;
         closePassengerPair(words("PeerJS connection failed. Try again.", "Koneksi PeerJS gagal. Coba lagi."));
@@ -96,7 +97,7 @@ function acceptPairRequest(session, conn) {
     try { conn.close(); } catch { /* Ignore close errors. */ }
     return;
   }
-  const attempt = {};
+  const attempt = {remotePeerId: conn.peer};
   session.attempt = attempt;
   const failAttempt = () => {
     if (passengerPair !== session || session.attempt !== attempt) return;
@@ -109,6 +110,9 @@ function acceptPairRequest(session, conn) {
   };
   attempt.timeout = setTimeout(failAttempt, 20000);
   attempt.link = watchPeerConnection(conn, {
+    node: session.node,
+    remotePeerId: conn.peer,
+    relayFallbackMs: 0,
     openTimeoutMs: 15000,
     onOpen: () => {
       if (passengerPair !== session || session.attempt !== attempt) return;
@@ -118,6 +122,32 @@ function acceptPairRequest(session, conn) {
     onClose: failAttempt,
     onError: failAttempt
   });
+}
+
+function handlePassengerRelay(session, srcPeerId, data) {
+  if (passengerPair !== session || !srcPeerId) return;
+  if (session.attempt) {
+    if (session.attempt.remotePeerId === srcPeerId) {
+      session.attempt.link?.deliverRelayData(data);
+    }
+    return;
+  }
+  if (!pairDialog.open || Date.now() >= (session.expires || 0)) return;
+  const attempt = {remotePeerId: srcPeerId};
+  session.attempt = attempt;
+  attempt.timeout = setTimeout(() => {
+    if (passengerPair === session && session.attempt === attempt && !session.approved) {
+      closePairAttempt(session);
+      readyForCode();
+    }
+  }, 20000);
+  attempt.link = {
+    get open() { return passengerPair === session && session.attempt === attempt; },
+    deliverRelayData(msg) { onPairMessage(session, attempt, msg); },
+    send(msg) { return session.node?.sendRelay(srcPeerId, msg) || false; },
+    close() {}
+  };
+  attempt.link.deliverRelayData(data);
 }
 
 function onPairMessage(session, attempt, data) {
