@@ -451,6 +451,7 @@ function mapView(stats) {
 }
 
 let safetySeen = 0;
+let safetyLoading = 0;
 let resumeFocus;
 
 function updateInterrupt() {
@@ -484,6 +485,7 @@ function updateInterrupt() {
 }
 
 function finishSafety(error = false) {
+  safetyLoading = 0;
   if (safetyScreen.hidden) return;
   safetyScreen.hidden = true;
   safetyVideo.pause();
@@ -508,24 +510,40 @@ async function playSafety() {
   }
 }
 
+function startLoadedSafety() {
+  if (!safetyLoading || safetyLoading !== safetySeen || !safetyScreen.hidden) return;
+  safetyLoading = 0;
+  safetyScreen.hidden = false;
+  try { safetyVideo.currentTime = 0; } catch { /* Ignore seek errors before playback. */ }
+  updateInterrupt();
+  playSafety();
+  sendRemoteState();
+}
+
 function syncSafety() {
   if (!state.safety || state.safety === safetySeen) return;
   safetySeen = state.safety;
   if (Date.now() - safetySeen >= safetySeconds * 1000) return;
-  safetyScreen.hidden = false;
+  safetyLoading = safetySeen;
   safetyVideo.muted = false;
+  safetyVideo.preload = "auto";
   safetyVideo.src = "assets/safety-b777-id.mp4";
-  playSafety();
+  safetyVideo.load();
 }
 
-safetyVideo.addEventListener("loadedmetadata", () => {
-  if (safetyScreen.hidden) return;
-  const elapsed = (Date.now() - safetySeen) / 1000;
-  if (elapsed >= safetyVideo.duration) finishSafety();
-  else if (elapsed > 2) safetyVideo.currentTime = elapsed;
-});
+safetyVideo.addEventListener("canplaythrough", startLoadedSafety);
 safetyVideo.addEventListener("ended", () => finishSafety());
-safetyVideo.addEventListener("error", () => finishSafety(true));
+safetyVideo.addEventListener("error", () => {
+  if (safetyLoading) {
+    safetyLoading = 0;
+    safetyVideo.removeAttribute("src");
+    safetyVideo.load();
+    sendRemoteState({videoError: true});
+    sendFlightMessage(adminWindow || window.opener, {type: "safety-finished", safety: safetySeen, error: true});
+    return;
+  }
+  finishSafety(true);
+});
 safetyVideo.addEventListener("pause", () => {
   if (!safetyScreen.hidden && !safetyVideo.ended) playSafety();
 });
