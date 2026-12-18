@@ -3,33 +3,70 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#071e30">
-  <title>Garuda Indonesia · Cabin IFE Simulator</title>
-  <link rel="preload" href="assets/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+  <title>Garuda IFE Simulator</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="catalog.js"></script>
   <script defer src="media.js"></script>
+  <script defer src="v5-layout.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
-  <div id="passenger">
-    <header class="mast">
-      <button class="brand" data-go="welcome" aria-label="Welcome screen">
-        <span class="wing" aria-hidden="true"></span>
-        <span>Garuda Indonesia<small>Cabin entertainment simulator</small></span>
-      </button>
-      <button id="flight-chip" class="flight-chip" data-go="map"></button>
-      <button id="admin-open" class="quiet" title="Crew controls (F2)">Crew</button>
-    </header>
-    <main id="screen" tabindex="-1"></main>
-    <footer class="dock">
-      <nav aria-label="Passenger navigation" id="nav"></nav>
-      <button class="quiet" id="back">Back</button>
-      <button class="quiet" id="fullscreen">Full screen</button>
-    </footer>
-  </div>
-  <dialog id="crew">
-    <div class="dialog-head"><div><span class="eyebrow">CABIN SIMULATOR</span><h2>Crew controls</h2></div><button id="admin-close" class="quiet">Close</button></div>
+<button class="adminlaunch" onclick="launch()">Admin ↗</button>
+<main id="screen">
+<div id="pattern">
+</div>
+<div class="flower f1">❋</div>
+<div class="flower f2">❋</div>
+<button class="flight" aria-label="Flight information" onclick="mapView(false)">
+</button>
+<h1>
+<span id="symbol">✦</span> <b id="heading" style="font-weight:400">
+</b>
+</h1>
+<div id="menu">
+</div>
+<p id="desc">
+</p>
+<section id="panel" hidden>
+</section>
+<footer>
+<div class="tools">
+<button onclick="search()">⌕</button>
+<button onclick="home()">⌂</button>
+<button onclick="back()">↶</button>
+<button onclick="home()">▦</button>
+</div>
+<button class="nav" id="prev">
+</button>
+<button class="nav" id="next">
+</button>
+</footer>
+<div id="cover" class="cover">
+</div>
+<div id="map" class="mapview" hidden>
+</div>
+<div id="notice" class="modal" hidden>
+<div>
+<p id="message">
+</p>
+<button class="orange" onclick="document.getElementById('notice').hidden=true">OK</button>
+</div>
+</div>
+<div id="pa" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="pa-title" hidden>
+<div>
+<span class="pa-icon" aria-hidden="true">◖))</span>
+<p>
+<strong id="pa-title">
+</strong>
+<br>
+<small id="pa-message">
+</small>
+</p>
+</div>
+</div>
+</main>
+<dialog id="crew">
+    <div class="dialog-head"><div><span class="eyebrow">IFE ADMIN</span><h2>IFE Control Panel</h2></div><button id="admin-close" class="quiet">Close</button></div>
     <form id="flight-form">
       <fieldset><legend>Flight configuration</legend>
         <div class="form-grid">
@@ -41,7 +78,7 @@
           <label>Elapsed time (minutes)<input name="elapsed" type="number" min="0" max="1800" required></label>
           <label>Altitude (ft)<input name="altitude" type="number" min="0" max="60000" required></label>
           <label>Ground speed (km/h)<input name="speed" type="number" min="0" max="1500" required></label>
-          <label>Arrival gate<input name="gate" maxlength="12"></label>
+          <label>Arrival gate<input name="gate" maxlength="12"></label><label>Destination time override<input name="destinationTime" maxlength="12" placeholder="Local airport time"></label><label>Outside temperature (°C)<input name="temperature" type="number" min="-100" max="80" required></label>
         </div>
         <button class="primary" type="submit">Apply flight</button>
         <output id="save-status" aria-live="polite"></output>
@@ -55,21 +92,9 @@
       <p id="announcement-status" role="status"></p>
     </fieldset>
     <fieldset><legend>Passenger screen</legend>
-      <div class="actions"><button id="lock-toggle"></button><button id="reset">Reset to welcome</button><button id="display-open">Open passenger window</button></div>
+      <div class="actions"><button id="lock-toggle"></button><button id="reset">Reset to welcome</button><button id="open-entertainment">Open entertainment</button><button id="display-open">Open passenger window</button></div>
       <p id="display-status" role="status"></p>
     </fieldset>
   </dialog>
-  <dialog id="notice">
-    <div class="dialog-head"><h2 id="notice-title"></h2><button class="quiet" id="notice-close">Close</button></div>
-    <div id="notice-body"></div>
-  </dialog>
-  <div id="interrupt" class="interrupt" role="alertdialog" aria-modal="true" aria-labelledby="interrupt-title" hidden>
-    <div class="interrupt-card">
-      <span class="eyebrow" id="interrupt-label"></span>
-      <h2 id="interrupt-title"></h2>
-      <p id="interrupt-text"></p>
-      <button class="quiet" id="interrupt-admin">Crew controls</button>
-    </div>
-  </div>
 </body>
 </html>
