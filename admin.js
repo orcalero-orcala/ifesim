@@ -444,11 +444,7 @@ pairingForm.onsubmit = async (event) => {
     session.node = openPeerNode(null, {
       onError: (err) => {
         if (remoteSession !== session) return;
-        if (err?.type === "peer-unavailable") {
-          fail("No passenger screen found for that code. Check the code and try again.");
-        } else if (!session.approved) {
-          fail();
-        }
+        if (!session.approved) fail(formatPairError(err));
       }
     });
     await session.node.ready;
@@ -473,9 +469,9 @@ pairingForm.onsubmit = async (event) => {
         if (remoteSession !== session) return;
         fail(session.approved ? "The passenger screen disconnected." : "Could not connect to the passenger screen. Check the code and try again.");
       },
-      onError: () => fail()
+      onError: (err) => fail(formatPairError(err))
     });
-  } catch { fail(); }
+  } catch (err) { fail(formatPairError(err)); }
 };
 $("cancel-connect").onclick = () => endRemoteSession("Pairing cancelled.", true);
 $("end-remote-session").onclick = () => endRemoteSession("Disconnected from the passenger screen.", true);
