@@ -1,24 +1,5 @@
 "use strict";
 
-const airports = {
-  CGK: ["Jakarta", -6.126, 106.656, "Asia/Jakarta"],
-  AMS: ["Amsterdam", 52.309, 4.764, "Europe/Amsterdam"],
-  DPS: ["Denpasar", -8.748, 115.167, "Asia/Makassar"],
-  SIN: ["Singapore", 1.364, 103.991, "Asia/Singapore"],
-  HND: ["Tokyo", 35.549, 139.780, "Asia/Tokyo"],
-  SYD: ["Sydney", -33.946, 151.177, "Australia/Sydney"],
-  KUL: ["Kuala Lumpur", 2.746, 101.710, "Asia/Kuala_Lumpur"],
-  BKK: ["Bangkok", 13.690, 100.750, "Asia/Bangkok"],
-  JED: ["Jeddah", 21.670, 39.150, "Asia/Riyadh"],
-  KNO: ["Medan", 3.642, 98.886, "Asia/Jakarta"],
-  SUB: ["Surabaya", -7.380, 112.787, "Asia/Jakarta"],
-  UPG: ["Makassar", -5.062, 119.554, "Asia/Makassar"],
-  DJJ: ["Jayapura", -2.576, 140.516, "Asia/Jayapura"],
-  LHR: ["London", 51.470, -0.454, "Europe/London"],
-  LAX: ["Los Angeles", 33.942, -118.409, "America/Los_Angeles"]
-};
-
-const $ = (id) => document.getElementById(id);
 const screen = $("screen");
 const menu = $("menu");
 const panel = $("panel");
@@ -26,14 +7,8 @@ const desc = $("desc");
 const cover = $("cover");
 const notice = $("notice");
 const pa = $("pa");
-const crew = $("crew");
 const map = $("map");
-const storageKey = "garuda-ife.flight.v6";
-const defaults = {flight: "GA88", seat: "22K", origin: "CGK", destination: "AMS", duration: 865, elapsed: 85, altitude: 35000, speed: 890, gate: "", pa: "", locked: false, reset: "", destinationTime: "", temperature: -52};
-const fields = ["flight", "seat", "origin", "destination", "duration", "elapsed", "altitude", "speed", "gate", "destinationTime", "temperature"];
-const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("garuda-ife.v5") : null;
 const displayMode = new URLSearchParams(location.search).has("passenger");
-const originForMessages = location.origin === "null" ? "*" : location.origin;
 const kinds = {"Movies": "movies", "Music": "music", "TV Shows": "tv", "Kids Video": "kidsVideo", "Kids Audio": "kidsAudio"};
 const filmAdditions = {
   movies: [[7, "Mortal Kombat Legends: Scorpion's Revenge", "Animation · 2020"]],
@@ -57,26 +32,14 @@ let selected = 0;
 let scrollTop = 0;
 let selectedTitle = null;
 let mapStats = false;
-let passengerWindow;
-let displayHeartbeat = 0;
 let interruptedMedia;
 let mediaUrl;
 const ipa = () => lang === "Bahasa Indonesia";
 const words = (english, indonesian) => ipa() ? indonesian : english;
-const airportName = (code) => airports[code][0];
-const airportLabel = (code) => airportName(code) + " (" + code + ")";
 const flightLabel = () => state.flight + " | " + airportLabel(state.origin) + " - " + airportLabel(state.destination);
 const remaining = () => Math.max(0, state.duration - state.elapsed);
 const clock = (number) => Math.floor(number / 60) + ":" + String(number % 60).padStart(2, "0");
 const plane = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m21 3-3-1-6 7-8-2-2 2 7 4-4 5-3-1-1 2 5 3 4-5 4 6 2-1-1-9z"/></svg>';
-
-function readStorage(key, fallback) {
-  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
-}
-
-function writeStorage(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* State remains usable in memory. */ }
-}
 
 function welcome() {
   cover.hidden = false;
@@ -433,15 +396,6 @@ function mapView(stats) {
   $("map-toggle").onclick = () => mapView(!stats);
 }
 
-function refreshCrew() {
-  $("announcement-status").textContent = state.pa ? "Announcement active" : "No active announcement";
-  $("announce-end").disabled = !state.pa;
-  $("lock-toggle").textContent = state.locked ? "Enable IFE" : "Disable IFE";
-  $("display-status").textContent = Date.now() - displayHeartbeat < 8000
-    ? "Passenger window connected"
-    : "Local control is active. Open a passenger window for a second display.";
-}
-
 function updateInterrupt() {
   const blocked = Boolean(state.pa || state.locked);
   const wasBlocked = !pa.hidden;
@@ -451,8 +405,8 @@ function updateInterrupt() {
   }
   if (blocked) {
     if (!wasBlocked) notice.hidden = true;
-    $("pa-title").textContent = state.pa ? "Passenger Announcement in Progress" : "Entertainment temporarily unavailable";
-    $("pa-message").textContent = state.pa || "Please wait until the crew enables your screen.";
+    $("pa-title").textContent = state.pa ? "Passenger announcement in progress" : "Entertainment temporarily unavailable";
+    if (!wasBlocked) pa.focus({preventScroll: true});
     const player = panel.querySelector("video, audio");
     if (player && !player.paused) {
       interruptedMedia = player;
@@ -475,112 +429,34 @@ function receive(next) {
     else { home(); welcome(); }
   }
   update();
-  refreshCrew();
 }
 
-function transport(data) {
-  channel?.postMessage(data);
-  const peer = displayMode ? window.opener : passengerWindow;
-  if (peer && !peer.closed) peer.postMessage({...data, ife: storageKey}, originForMessages);
-}
-
-function publish(patch) {
-  const next = {...state, ...patch};
-  writeStorage(storageKey, next);
-  receive(next);
-  transport({type: "state", state: next});
-}
-
-function listen(data) {
-  if (data?.type === "state") receive(data.state);
-  if (data?.type === "hello" && !displayMode) transport({type: "state", state});
-  if (data?.type === "heartbeat" && !displayMode) {
-    displayHeartbeat = Date.now();
-    refreshCrew();
-  }
-}
+let adminWindow;
+const pairingKey = "garuda-ife.admin-pairing";
+let adminPairing;
+try { adminPairing = sessionStorage.getItem(pairingKey); } catch { /* Pairing still works until reload. */ }
 
 function launch() {
-  if (crew.open) return;
-  for (const field of fields) $("flight-form").elements[field].value = state[field];
-  $("flight-form").elements.elapsed.max = state.duration;
-  $("announcement-text").value = state.pa;
-  $("save-status").textContent = "";
-  refreshCrew();
-  crew.showModal();
-}
-
-const form = $("flight-form");
-for (const field of ["origin", "destination"]) {
-  for (const code of Object.keys(airports)) form.elements[field].add(new Option(airportLabel(code), code));
-  form.elements[field].onchange = () => form.elements.destination.setCustomValidity("");
-}
-form.elements.duration.oninput = () => { form.elements.elapsed.max = form.elements.duration.value || 1800; };
-form.onsubmit = (event) => {
-  event.preventDefault();
-  const data = Object.fromEntries(new FormData(form));
-  if (data.origin === data.destination) {
-    form.elements.destination.setCustomValidity("Choose an airport different from the departure airport.");
-    form.elements.destination.reportValidity();
+  const existing = adminWindow || (displayMode ? window.opener : null);
+  if (existing && !existing.closed) {
+    existing.focus();
     return;
   }
-  for (const field of ["flight", "seat", "gate", "destinationTime"]) data[field] = data[field].trim().toUpperCase();
-  if (!data.flight || !data.seat) {
-    $("save-status").textContent = "Enter a flight number and seat.";
-    return;
-  }
-  for (const field of ["duration", "elapsed", "altitude", "speed", "temperature"]) data[field] = Number(data[field]);
-  publish(data);
-  $("save-status").textContent = "Flight updated.";
-};
-$("admin-close").onclick = () => crew.close();
-$("announcement-preset").onchange = (event) => {
-  if (event.target.value) $("announcement-text").value = event.target.value;
-};
-$("announce-start").onclick = () => {
-  const message = $("announcement-text").value.trim();
-  if (!message) {
-    $("announcement-status").textContent = "Choose a preset or enter a message.";
-    $("announcement-text").focus();
-    return;
-  }
-  publish({pa: message});
-  window.speechSynthesis?.cancel();
-  if ($("announce-voice").checked && "SpeechSynthesisUtterance" in window) {
-    const utterance = new SpeechSynthesisUtterance(message);
-    utterance.lang = ipa() ? "id-ID" : "en-US";
-    window.speechSynthesis?.speak(utterance);
-  }
-};
-$("announce-end").onclick = () => {
-  window.speechSynthesis?.cancel();
-  publish({pa: ""});
-};
-$("lock-toggle").onclick = () => publish({locked: !state.locked});
-function resetDisplay(page) {
-  window.speechSynthesis?.cancel();
-  publish({reset: page + Date.now(), pa: "", locked: false});
-  crew.close();
+  adminPairing ||= Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16)).join("-");
+  try { sessionStorage.setItem(pairingKey, adminPairing); } catch { /* Pairing still works until reload. */ }
+  const url = new URL("admin.html", location.href);
+  url.searchParams.set("screen", adminPairing);
+  adminWindow = window.open(url, "garuda-ife-admin-" + adminPairing, "popup,width=760,height=900");
+  if (!adminWindow) window.alert("Allow pop-ups for Garuda IFE, then open Admin again.");
 }
-$("reset").onclick = () => resetDisplay("welcome");
-$("open-entertainment").onclick = () => resetDisplay("home");
-$("display-open").onclick = () => {
-  const url = new URL(location.href);
-  url.searchParams.set("passenger", "1");
-  passengerWindow = window.open(url, "garuda-ife-passenger", "popup,width=1280,height=800");
-  $("display-status").textContent = passengerWindow
-    ? "Waiting for the passenger window…"
-    : "Popup blocked. F2 and Admin can still control this screen.";
-};
 
 document.addEventListener("keydown", event => {
   if (event.key === "F2") {
     event.preventDefault();
-    if (crew.open) crew.close();
-    else launch();
+    launch();
     return;
   }
-  if (crew.open || !pa.hidden) return;
+  if (!pa.hidden) return;
   if (!cover.hidden && cover.dataset.page === "welcome" && !["Tab", "Shift", "Control", "Alt", "Meta", "Escape"].includes(event.key)) {
     if (event.target.closest(".adminlaunch")) return;
     event.preventDefault();
@@ -595,20 +471,20 @@ document.addEventListener("keydown", event => {
     items[selected]?.focus();
   }
 });
-if (channel) channel.onmessage = (event) => listen(event.data);
+if (channel) channel.onmessage = ({data}) => {
+  if (data?.type === "state") receive(data.state);
+};
 window.addEventListener("message", (event) => {
-  const peer = displayMode ? window.opener : passengerWindow;
-  if (peer && peer === event.source && event.origin === location.origin && event.data?.ife === storageKey) listen(event.data);
+  if (!isFlightMessage(event)) return;
+  if (event.data.type === "identify" && adminPairing && event.data.pairing === adminPairing) adminWindow = event.source;
+  if (event.source !== adminWindow && (!displayMode || event.source !== window.opener)) return;
+  if (event.data.type === "state") receive(event.data.state);
+  if (event.data.type === "identify") sendFlightMessage(event.source, {type: "screen-ready", state});
 });
 window.addEventListener("storage", (event) => {
   if (event.key === storageKey && event.newValue) receive(readStorage(storageKey, defaults));
 });
-if (displayMode) {
-  $("display-open").hidden = true;
-  transport({type: "hello"});
-  transport({type: "heartbeat"});
-  setInterval(() => transport({type: "heartbeat"}), 2000);
-}
+if (displayMode) sendFlightMessage(window.opener, {type: "screen-opened"});
 screen.style.filter = "brightness(" + readStorage("garuda-ife.v5.brightness", 100) + "%)";
 document.documentElement.lang = ipa() ? "id" : "en";
 home();

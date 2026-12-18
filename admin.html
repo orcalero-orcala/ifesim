@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Garuda IFE Admin</title>
+  <link rel="stylesheet" href="admin.css">
+  <script defer src="flight.js"></script>
+  <script defer src="admin.js"></script>
+</head>
+<body>
+  <main id="crew">
+    <header><h1>IFE Control Panel</h1><p id="connection-status" role="status"></p></header>
+
+    <fieldset>
+      <legend>Passenger announcement</legend>
+      <p id="announcement-status" role="status"></p>
+      <label class="check"><input type="checkbox" id="announce-voice"> Play a spoken announcement</label>
+      <div id="spoken-controls" hidden>
+        <label>Preset
+          <select id="announcement-preset">
+            <option value="">Custom</option>
+            <option value="Please fasten your seat belt and return to your seat.">Fasten seat belts</option>
+            <option value="We have begun our descent. Please prepare the cabin for landing.">Prepare for landing</option>
+            <option value="Welcome aboard. We hope you enjoy your flight.">Welcome aboard</option>
+          </select>
+        </label>
+        <label>Spoken message<textarea id="announcement-text" rows="3" maxlength="350"></textarea></label>
+      </div>
+      <div class="actions">
+        <button class="primary" id="announce-start">Start announcement</button>
+        <button id="announce-end">End announcement</button>
+      </div>
+      <p id="announce-error" role="status"></p>
+    </fieldset>
+    <form id="flight-form">
+      <fieldset><legend>Flight configuration</legend>
+        <div class="form-grid">
+          <label>Flight number<input name="flight" required maxlength="12"></label>
+          <label>Seat<input name="seat" required maxlength="8"></label>
+          <label>Departure airport<select name="origin" required></select></label>
+          <label>Destination airport<select name="destination" required></select></label>
+          <label>Flight duration (minutes)<input name="duration" type="number" min="1" max="1800" required></label>
+          <label>Elapsed time (minutes)<input name="elapsed" type="number" min="0" max="1800" required></label>
+          <label>Altitude (ft)<input name="altitude" type="number" min="0" max="60000" required></label>
+          <label>Ground speed (km/h)<input name="speed" type="number" min="0" max="1500" required></label>
+          <label>Arrival gate<input name="gate" maxlength="12"></label>
+          <label>Destination time override<input name="destinationTime" maxlength="12" placeholder="Local airport time"></label>
+          <label>Outside temperature (°C)<input name="temperature" type="number" min="-100" max="80" required></label>
+        </div>
+        <button class="primary" type="submit">Apply flight</button>
+        <output id="save-status" aria-live="polite"></output>
+      </fieldset>
+    </form>
+    <fieldset><legend>Passenger screen</legend>
+      <div class="actions"><button id="lock-toggle"></button><button id="reset">Reset to welcome</button><button id="open-entertainment">Open entertainment</button><button id="display-open">Open passenger window</button></div>
+      <p id="display-status" role="status"></p><p id="display-error" role="status"></p>
+    </fieldset>
+  </main>
+</body>
+</html>

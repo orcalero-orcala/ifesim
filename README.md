@@ -8,11 +8,11 @@ Simulator independen berbasis `garuda-ife-v5.html`. Buka `index.html` langsung d
 
 ## Admin
 
-Buka panel melalui **F2** atau tombol **Admin ↗**. Pilih keberangkatan dan tujuan, isi nomor penerbangan dan data lain, lalu pilih **Apply flight**. Peta dan banner mengikuti data admin. Posisi pesawat mengikuti waktu berlalu yang dimasukkan di panel.
+Buka panel di jendela terpisah melalui **F2** atau tombol **Admin ↗**. Jika browser memblokir popup, izinkan popup untuk simulator lalu buka Admin lagi. Untuk memperbarui data penerbangan, isi **Flight configuration** dan pilih **Apply flight**. Posisi pesawat di peta mengikuti waktu berlalu yang dimasukkan di panel.
 
-Pilih preset atau tulis pesan, lalu pilih **Start announcement**. Layar penumpang dijeda sampai **End announcement** dipilih. Opsi **Read aloud on this device** menggunakan suara browser. Panel juga menyediakan penguncian layar, reset ke layar sambutan, dan akses langsung ke Entertainment.
+Pilih **Start announcement** untuk menjeda layar penumpang dengan tulisan “Passenger announcement in progress”. Pilih **End announcement** untuk mengembalikan layar penumpang. Aktifkan **Play a spoken announcement** jika ingin membacakan preset atau pesan melalui suara browser di perangkat Admin. Panel juga menyediakan penguncian IFE, reset ke layar sambutan, dan akses langsung ke Entertainment.
 
-Panel utama terbuka di halaman. **Open passenger window** bersifat opsional dan menyinkronkan pengaturan dan pengumuman dengan layar kedua.
+Panel menampilkan jumlah layar penumpang yang terhubung. **Open passenger window** membuka layar penumpang kedua bila diperlukan.
 
 ## Aset
 
