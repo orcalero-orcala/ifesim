@@ -8,6 +8,8 @@ const cover = $("cover");
 const welcomeContent = cover.cloneNode(true);
 const notice = $("notice");
 const pa = $("pa");
+const safetyScreen = $("safety-screen");
+const safetyVideo = $("safety-video");
 const map = $("map");
 const displayMode = new URLSearchParams(location.search).has("passenger");
 const kinds = {"Movies": "movies", "Music": "music", "TV Shows": "tv", "Kids Video": "kidsVideo", "Kids Audio": "kidsAudio"};
@@ -21,8 +23,7 @@ const filmAdditions = {
     [4, "The Hobbit: The Desolation of Smaug", "Adventure · 2013"]
   ]
 };
-let state = {...defaults, ...readStorage(storageKey, {})};
-if (!airports[state.origin] || !airports[state.destination]) state = {...defaults};
+let state = flightState(readStorage(storageKey, {}));
 let lang = readStorage("garuda-ife.v5.language", "English");
 let skin = readStorage("garuda-ife.v5.skin", 0);
 let group = "Entertainment";
@@ -52,16 +53,52 @@ function welcome() {
   continueButton.textContent = words("Touch screen or press any key to continue", "Sentuh layar atau tekan tombol untuk melanjutkan");
   continueButton.disabled = false;
   cover.onclick = personal;
+  startWelcomePhotos();
+}
+
+let photoTimer;
+let photoFadeTimer;
+
+function stopWelcomePhotos() {
+  clearInterval(photoTimer);
+  clearTimeout(photoFadeTimer);
+}
+
+function startWelcomePhotos() {
+  stopWelcomePhotos();
+  const photos = [...cover.querySelectorAll(".welcome-photos img")];
+  const location = $("welcome-location");
+  let currentPhoto = 0;
+  photos.forEach((photo, i) => {
+    photo.classList.toggle("current-photo", i === 0);
+    photo.classList.remove("previous-photo");
+  });
+  location.textContent = photos[0].dataset.location;
+  photoTimer = setInterval(() => {
+    if (document.hidden || !pa.hidden || !safetyScreen.hidden) return;
+    const incoming = [...photos.slice(currentPhoto + 1), ...photos.slice(0, currentPhoto)]
+      .find((photo) => photo.complete && photo.naturalWidth);
+    if (!incoming) return;
+    const outgoing = photos[currentPhoto];
+    outgoing.classList.replace("current-photo", "previous-photo");
+    incoming.classList.add("current-photo");
+    currentPhoto = photos.indexOf(incoming);
+    photoFadeTimer = setTimeout(() => {
+      outgoing.classList.remove("previous-photo");
+      location.textContent = incoming.dataset.location;
+    }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1300);
+  }, 8500);
 }
 
 function personal() {
+  stopWelcomePhotos();
   cover.dataset.page = "personal";
   cover.onclick = null;
   const previews = [0, 1, 2].map(i => '<button class="skin-preview preview-' + i + (skin === i ? ' chosen' : '') + '" data-skin="' + i + '" aria-label="Skin ' + (i + 1) + '" aria-pressed="' + (skin === i) + '">'
     + '<span class="preview-flight">GA88 | CGK - AMS</span><span class="preview-title">✦ Entertainment</span>'
     + '<span class="preview-menu">' + menus.Entertainment.map(([name, index]) => '<span><svg viewBox="0 0 64 64" aria-hidden="true">' + previewIcon(index, i) + '</svg>' + esc(name) + '</span>').join("") + '</span>'
     + '<span class="preview-dock">Information　　Service</span></button>').join("");
-  cover.innerHTML = '<img class="brand" src="assets/garuda-logo.svg" alt="Garuda Indonesia"><span>Tulamben, Bali</span>'
+  cover.innerHTML = '<img class="brand" src="assets/garuda-logo.svg?v=white-1" alt="Garuda Indonesia"><span>Tulamben, Bali</span>'
     + '<div class="personal"><h2>' + words("Personalize", "Personalisasi") + '</h2><p>' + words("Select language:", "Pilih bahasa:") + '</p>'
     + ["English", "Bahasa Indonesia"].map(name => '<button data-language="' + name + '" class="' + (lang === name ? "chosen" : "") + '" aria-pressed="' + (lang === name) + '">' + name + '</button>').join(" ")
     + '<p>' + words("Select skin:", "Pilih tema:") + '</p><div class="skins">' + previews + '</div>'
@@ -99,7 +136,9 @@ function update() {
   flight.innerHTML = '<span>' + esc(flightLabel()) + '</span>' + plane;
   flight.title = flightLabel();
   if ($("welcome-flight")) $("welcome-flight").textContent = flightLabel();
-  if (!map.hidden) mapView(mapStats);
+  if ($("welcome-title")) $("welcome-title").textContent = words("Welcome Onboard", "Selamat Datang") + " " + state.seat;
+  syncSafety();
+  if (!map.hidden && safetyScreen.hidden) mapView(mapStats);
   updateInterrupt();
 }
 
@@ -310,7 +349,17 @@ function showComfort() {
   admin.className = "cabin-admin";
   admin.textContent = words("Crew controls ↗", "Kontrol awak ↗");
   admin.onclick = launch;
-  $("message").append(range, admin);
+  const aspect = document.createElement("select");
+  aspect.className = "cabin-aspect";
+  aspect.setAttribute("aria-label", words("Display size", "Ukuran layar"));
+  aspect.add(new Option(words("Force 16:9", "Pakai 16:9"), "ratio"));
+  aspect.add(new Option(words("Fit screen", "Penuhi layar"), "fit"));
+  aspect.value = screen.dataset.fit;
+  aspect.onchange = () => {
+    screen.dataset.fit = aspect.value;
+    writeStorage("garuda-ife.v5.fit", aspect.value);
+  };
+  $("message").append(range, aspect, admin);
 }
 
 function showSurvey() {
@@ -401,31 +450,88 @@ function mapView(stats) {
   $("map-toggle").onclick = () => mapView(!stats);
 }
 
+let safetySeen = 0;
+let resumeFocus;
+
 function updateInterrupt() {
-  const blocked = Boolean(state.pa || state.locked);
-  const wasBlocked = !pa.hidden;
-  pa.hidden = !blocked;
+  const safetyActive = !safetyScreen.hidden;
+  const blocked = safetyActive || Boolean(state.pa || state.locked);
+  const wasBlocked = screen.dataset.blocked === "true";
+  screen.dataset.blocked = blocked;
+  pa.hidden = safetyActive || !(state.pa || state.locked);
   for (const item of screen.children) {
-    if (item !== pa) item.inert = blocked;
+    if (item !== pa && item !== safetyScreen) item.inert = blocked;
   }
   if (blocked) {
-    if (!wasBlocked) notice.hidden = true;
+    if (!wasBlocked) resumeFocus = document.activeElement;
+    if (!wasBlocked && !safetyActive) notice.hidden = true;
     $("pa-title").textContent = state.pa ? "Passenger announcement in progress" : "Entertainment temporarily unavailable";
-    if (!wasBlocked) pa.focus({preventScroll: true});
+    if (!wasBlocked || document.activeElement === pa || document.activeElement === safetyScreen) {
+      (safetyActive ? safetyScreen : pa).focus({preventScroll: true});
+    }
     const player = panel.querySelector("video, audio");
     if (player && !player.paused) {
       interruptedMedia = player;
       player.pause();
     }
-  } else if (wasBlocked && interruptedMedia) {
-    if (interruptedMedia.isConnected) interruptedMedia.play().catch(() => {});
+  } else if (wasBlocked) {
+    if (interruptedMedia?.isConnected) interruptedMedia.play().catch(() => {});
     interruptedMedia = undefined;
+    if (resumeFocus?.isConnected) resumeFocus.focus({preventScroll: true});
+    resumeFocus = undefined;
   }
 }
 
+function finishSafety(error = false) {
+  if (safetyScreen.hidden) return;
+  safetyScreen.hidden = true;
+  safetyVideo.pause();
+  safetyVideo.removeAttribute("src");
+  safetyVideo.load();
+  updateInterrupt();
+  sendFlightMessage(adminWindow || window.opener, {type: "safety-finished", safety: safetySeen, error});
+}
+
+async function playSafety() {
+  try {
+    await safetyVideo.play();
+  } catch (error) {
+    if (safetyScreen.hidden) return;
+    if (error.name !== "NotAllowedError" || safetyVideo.muted) {
+      finishSafety(true);
+      return;
+    }
+    safetyVideo.muted = true;
+    try { await safetyVideo.play(); } catch { finishSafety(true); }
+  }
+}
+
+function syncSafety() {
+  if (!state.safety || state.safety === safetySeen) return;
+  safetySeen = state.safety;
+  if (Date.now() - safetySeen >= safetySeconds * 1000) return;
+  safetyScreen.hidden = false;
+  safetyVideo.muted = false;
+  safetyVideo.src = "assets/safety-b777-id.mp4";
+  playSafety();
+}
+
+safetyVideo.addEventListener("loadedmetadata", () => {
+  if (safetyScreen.hidden) return;
+  const elapsed = (Date.now() - safetySeen) / 1000;
+  if (elapsed >= safetyVideo.duration) finishSafety();
+  else if (elapsed > 2) safetyVideo.currentTime = elapsed;
+});
+safetyVideo.addEventListener("ended", () => finishSafety());
+safetyVideo.addEventListener("error", () => finishSafety(true));
+safetyVideo.addEventListener("pause", () => {
+  if (!safetyScreen.hidden && !safetyVideo.ended) playSafety();
+});
+safetyScreen.addEventListener("contextmenu", (event) => event.preventDefault());
+
 function receive(next) {
-  if (!next || !airports[next.origin] || !airports[next.destination]) return;
-  if (state.reset === next.reset && fields.every(field => state[field] === next[field]) && state.pa === next.pa && state.locked === next.locked) return;
+  if (!next || !routeExists(next.origin, next.destination)) return;
+  if (state.reset === next.reset && fields.every(field => state[field] === next[field]) && state.pa === next.pa && state.locked === next.locked && state.safety === next.safety) return;
   const reset = state.reset !== next.reset;
   state = {...defaults, ...next};
   if (reset) {
@@ -468,7 +574,7 @@ function updateFullscreenControl() {
 }
 
 async function toggleFullscreen() {
-  if (!pa.hidden) return;
+  if (!pa.hidden || !safetyScreen.hidden) return;
   fullscreenStatus.hidden = true;
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -491,7 +597,7 @@ document.addEventListener("keydown", event => {
     launch();
     return;
   }
-  if (!pa.hidden) return;
+  if (!pa.hidden || !safetyScreen.hidden) return;
   if (event.key.toLowerCase() === "f" && document.fullscreenEnabled &&
       !event.target.closest("input, select, textarea, [contenteditable]")) {
     event.preventDefault();
@@ -527,6 +633,7 @@ window.addEventListener("storage", (event) => {
 });
 if (displayMode) sendFlightMessage(window.opener, {type: "screen-opened"});
 screen.style.filter = "brightness(" + readStorage("garuda-ife.v5.brightness", 100) + "%)";
+screen.dataset.fit = readStorage("garuda-ife.v5.fit", "ratio") === "fit" ? "fit" : "ratio";
 document.documentElement.lang = ipa() ? "id" : "en";
 home();
 welcome();

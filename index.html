@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Garuda IFE Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=display-1">
+  <link rel="stylesheet" href="styles.css?v=cabin-1">
   <script defer src="catalog.js"></script>
   <script defer src="media.js"></script>
-  <script defer src="v5-layout.js"></script>
-  <script defer src="flight.js?v=welcome-1"></script>
-  <script defer src="app.js?v=display-2"></script>
+  <script defer src="v5-layout.js?v=cabin-1"></script>
+  <script defer src="flight.js?v=cabin-1"></script>
+  <script defer src="app.js?v=cabin-1"></script>
 </head>
 <body>
 <main id="screen">
@@ -42,8 +42,13 @@
 </button>
 </footer>
 <div id="cover" class="cover" data-page="welcome">
-  <img class="brand" src="assets/garuda-logo.svg" alt="Garuda Indonesia">
-  <span>Kelingking Beach, Nusa Penida, Bali</span>
+  <div class="welcome-photos" aria-hidden="true">
+    <img src="assets/bali.jpg" data-location="Kelingking Beach, Nusa Penida, Bali" class="current-photo" alt="">
+    <img src="assets/bromo.jpg" data-location="Mount Bromo, East Java" style="--photo-position: center 57%" alt="">
+    <img src="assets/borobudur.jpg" data-location="Borobudur, Central Java" alt="">
+  </div>
+  <img class="brand" src="assets/garuda-logo.svg?v=white-1" alt="Garuda Indonesia">
+  <span id="welcome-location">Kelingking Beach, Nusa Penida, Bali</span>
   <div class="welcomeText">
     <strong id="welcome-title">Welcome Onboard</strong>
     <div id="welcome-flight"></div>
@@ -72,6 +77,9 @@
 </div>
 <div id="pa" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="pa-title" tabindex="-1" hidden>
   <div><p id="pa-title">Passenger announcement in progress</p></div>
+</div>
+<div id="safety-screen" role="region" aria-label="Safety video" tabindex="-1" hidden>
+  <video id="safety-video" preload="none" playsinline disablepictureinpicture disableremoteplayback tabindex="-1"></video>
 </div>
 </main>
 <script>

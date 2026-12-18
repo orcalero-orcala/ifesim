@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 128" fill="none">
+  <defs>
+    <g id="seed" stroke="#e7efff" stroke-width="1.15">
+      <path d="M0 0Q9-15 21-12Q15 0 0 0Q15 0 21 12Q9 15 0 0Q-9 15-21 12Q-15 0 0 0Q-15 0-21-12Q-9-15 0 0Z"/>
+      <path d="M0 0Q2-18 0-27Q-2-18 0 0Q2 18 0 27Q-2 18 0 0Z"/>
+      <path d="M0-22 4-30 0-35-4-30ZM0 22 4 30 0 35-4 30Z"/>
+      <path d="M8-6 15-8m-7 14 7 2M-8-6l-7-2m7 14-7 2"/>
+      <circle r="2.1" fill="#e7efff"/>
+      <g fill="#e7efff" stroke="none">
+        <circle cx="21" cy="0" r="1.25"/><circle cx="-21" cy="0" r="1.25"/>
+        <circle cx="11" cy="-17" r="1.1"/><circle cx="-11" cy="-17" r="1.1"/>
+        <circle cx="11" cy="17" r="1.1"/><circle cx="-11" cy="17" r="1.1"/>
+      </g>
+    </g>
+  </defs>
+  <path d="M48 2Q65 18 84 32Q65 46 48 62Q31 46 12 32Q31 18 48 2ZM48 66Q65 82 84 96Q65 110 48 126Q31 110 12 96Q31 82 48 66Z" stroke="#eef5ff" stroke-opacity=".52" stroke-width=".85"/>
+  <path d="M0 0Q16 16 12 32Q16 48 0 64Q16 80 12 96Q16 112 0 128M96 0Q80 16 84 32Q80 48 96 64Q80 80 84 96Q80 112 96 128" stroke="#eef5ff" stroke-opacity=".42"/>
+  <use href="#seed" x="48" y="32"/><use href="#seed" x="48" y="96"/>
+  <g stroke="#eef5ff" stroke-opacity=".64" stroke-width=".9">
+    <path d="M27 0 31 5 27 10 23 5ZM69 0 73 5 69 10 65 5ZM27 57 31 64 27 71 23 64ZM69 57 73 64 69 71 65 64Z"/>
+    <path d="M27 118 31 123 27 128 23 123ZM69 118 73 123 69 128 65 123Z"/>
+  </g>
+</svg>
