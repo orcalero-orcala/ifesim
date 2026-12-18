@@ -10,7 +10,11 @@ Simulator independen berbasis `garuda-ife-v5.html`. Buka `index.html` langsung d
 
 ## Admin
 
-Buka panel di jendela terpisah melalui **F2** atau **Service → Cabin Comfort → Crew controls ↗**. Jika browser memblokir popup, izinkan popup untuk simulator lalu buka panel lagi. Untuk memperbarui data penerbangan, isi **Flight configuration** dan pilih **Apply flight**. Posisi pesawat di peta mengikuti waktu berlalu yang dimasukkan di panel.
+Buka **Service → Cabin Comfort → Crew controls** pada layar penumpang untuk mendapatkan kode 6 digit. Di perangkat Admin, buka [halaman Admin](https://orcalero-orcala.github.io/ifesim/admin/), masukkan kode, lalu pilih **Approve device** pada layar penumpang. Kode berlaku selama 5 menit dan satu perangkat Admin dapat terhubung dalam satu sesi. Gunakan **Disconnect** untuk mengakhiri sesi.
+
+Kedua perangkat memerlukan internet untuk pairing melalui PeerJS Cloud. Koneksi WebRTC dapat terhalang di jaringan yang membatasi koneksi langsung. Panel Admin pada perangkat yang sama masih bisa dibuka dengan **F2**. Untuk memperbarui data penerbangan, isi **Flight configuration** dan pilih **Apply flight**. Posisi pesawat di peta mengikuti waktu berlalu yang dimasukkan di panel.
+
+Pairing menggunakan [PeerJS](https://peerjs.com/) dengan [lisensi MIT](assets/peerjs-LICENSE.txt).
 
 **Randomize** mengisi draf penerbangan dengan salah satu pasangan bandara dalam [tabel rute resmi GarudaMiles](https://www.garuda-indonesia.com/static/content/dam/garuda/files/pdf/garudamiles/MilesRedemptionTable-1Apr2026.pdf). Nomor penerbangan dan penempatan pesawat hasil acak dipakai untuk simulasi. Pilih kursi pada denah **737-800 NG** atau **777-300ER** berdasarkan [armada resmi Garuda](https://www.garuda-indonesia.com/static/id/garuda-indonesia-experience/fleets/seat-map.html?lang=id&loc=id). Gunakan **Advanced flight settings** untuk mengubah data peta secara manual.
 

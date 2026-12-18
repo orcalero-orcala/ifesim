@@ -3,6 +3,8 @@
 const form = $("flight-form");
 const pairing = new URLSearchParams(location.search).get("screen");
 const mainScreen = window.opener;
+const isRemoteAdmin = !mainScreen || !pairing;
+const siteRoot = new URL("./", document.currentScript.src);
 const seatPicker = $("seat-picker");
 const aircraftSelect = form.elements.aircraft;
 const seat = form.elements.seat;
@@ -16,6 +18,9 @@ let edited = false;
 let safetyPending = new Set();
 let safetyError = false;
 let completedSafety = 0;
+let remoteSession;
+let remoteRequestId = 0;
+let remotePlaying = false;
 
 for (const code of airportCodes) form.elements.origin.add(new Option(airportLabel(code), code));
 for (const [code, layout] of Object.entries(seatMaps)) aircraftSelect.add(new Option(layout.name, code));
@@ -150,23 +155,26 @@ $("randomize-flight").onclick = () => {
 
 function updateStatus() {
   const active = Boolean(state.pa);
-  const safetyActive = state.safety > 0 && completedSafety !== state.safety &&
-    (safetyPending.size > 0 || Date.now() - state.safety < (safetySeconds + 20) * 1000);
+  const awaitingCommand = Boolean(remoteSession?.pending);
+  const safetyActive = isRemoteAdmin ? remotePlaying :
+    state.safety > 0 && completedSafety !== state.safety &&
+      (safetyPending.size > 0 || Date.now() - state.safety < (safetySeconds + 20) * 1000);
   const status = active ? "Announcement in progress" : "No active announcement";
   if ($("announcement-status").textContent !== status) $("announcement-status").textContent = status;
-  $("announce-start").disabled = active || safetyActive;
-  $("announce-end").disabled = !active;
+  $("announce-start").disabled = active || safetyActive || awaitingCommand;
+  $("announce-end").disabled = !active || awaitingCommand;
   $("announce-voice").disabled = active;
   $("announcement-preset").disabled = active;
   $("announcement-text").disabled = active;
   $("lock-toggle").textContent = state.locked ? "Enable IFE" : "Disable IFE";
-  $("lock-toggle").disabled = safetyActive;
+  $("lock-toggle").disabled = safetyActive || awaitingCommand;
   const mainConnected = mainScreen && !mainScreen.closed && Date.now() - lastMainReply < 10000;
   const extraConnected = additionalScreen && !additionalScreen.closed && Date.now() - lastAdditionalReply < 10000;
-  const screens = Number(Boolean(mainConnected)) + Number(Boolean(extraConnected));
-  $("play-safety").disabled = safetyActive || active || !screens;
-  $("reset").disabled = safetyActive;
-  $("open-entertainment").disabled = safetyActive;
+  const screens = isRemoteAdmin ? Number(Boolean(remoteSession?.approved)) : Number(Boolean(mainConnected)) + Number(Boolean(extraConnected));
+  $("play-safety").disabled = safetyActive || active || !screens || awaitingCommand;
+  $("reset").disabled = safetyActive || awaitingCommand;
+  $("open-entertainment").disabled = safetyActive || awaitingCommand;
+  form.querySelector('button[type="submit"]').disabled = awaitingCommand;
   const safetyStatus = safetyActive ? "Safety video in progress." :
     safetyError ? "Playback failed on a passenger screen." :
     completedSafety && completedSafety === state.safety ? "Safety video finished." : "";
@@ -183,6 +191,7 @@ function receive(next) {
 }
 
 function publish(patch) {
+  if (isRemoteAdmin) return publishRemote(patch);
   initializedFromScreen = true;
   state = {...state, ...patch};
   writeStorage(storageKey, state);
@@ -191,6 +200,7 @@ function publish(patch) {
   sendFlightMessage(mainScreen, packet);
   sendFlightMessage(additionalScreen, packet);
   updateStatus();
+  return true;
 }
 
 function changeDraft() {
@@ -216,9 +226,10 @@ form.onsubmit = (event) => {
   }
   for (const name of ["duration", "elapsed", "altitude", "speed", "temperature"]) data[name] = Number(data[name]);
   edited = false;
-  publish(data);
-  fillFlightForm();
-  $("save-status").textContent = "Flight updated.";
+  if (publish(data) && !isRemoteAdmin) {
+    fillFlightForm();
+    $("save-status").textContent = "Flight updated.";
+  }
 };
 
 $("announce-voice").onchange = () => {
@@ -241,7 +252,7 @@ $("announce-start").onclick = () => {
     $("announcement-text").focus();
     return;
   }
-  publish({pa: true});
+  if (!publish({pa: true})) return;
   if (spoken && window.speechSynthesis && "SpeechSynthesisUtterance" in window) {
     const utterance = new SpeechSynthesisUtterance(message);
     utterance.lang = readStorage("garuda-ife.v5.language", "English") === "Bahasa Indonesia" ? "id-ID" : "en-US";
@@ -263,8 +274,9 @@ $("play-safety").onclick = () => {
 $("lock-toggle").onclick = () => publish({locked: !state.locked});
 function resetDisplay(page) {
   window.speechSynthesis?.cancel();
-  publish({reset: page + Date.now(), pa: false, locked: false});
-  $("display-status").textContent = page === "home" ? "Entertainment opened." : "Returned to the welcome screen.";
+  if (publish({reset: page + Date.now(), pa: false, locked: false}) && !isRemoteAdmin) {
+    $("display-status").textContent = page === "home" ? "Entertainment opened." : "Returned to the welcome screen.";
+  }
 }
 $("reset").onclick = () => resetDisplay("welcome");
 $("open-entertainment").onclick = () => resetDisplay("home");
@@ -274,13 +286,13 @@ $("display-open").onclick = () => {
     additionalScreen.focus();
     return;
   }
-  const url = new URL("index.html?passenger=1", location.href);
+  const url = new URL("index.html?passenger=1", siteRoot);
   additionalScreen = window.open(url, "garuda-ife-passenger", "popup,width=1280,height=800");
   $("display-error").textContent = additionalScreen ? "" : "Allow pop-ups to open a second passenger screen.";
 };
 
 window.addEventListener("message", (event) => {
-  if (!isFlightMessage(event)) return;
+  if (isRemoteAdmin || !isFlightMessage(event)) return;
   if (event.data.type === "safety-finished" && event.data.safety === state.safety &&
       (event.source === mainScreen || event.source === additionalScreen)) {
     safetyPending.delete(event.source);
@@ -302,11 +314,11 @@ window.addEventListener("message", (event) => {
   } else return;
   updateStatus();
 });
-if (channel) channel.onmessage = ({data}) => {
+if (!isRemoteAdmin && channel) channel.onmessage = ({data}) => {
   if (data?.type === "state") receive(data.state);
 };
 window.addEventListener("storage", (event) => {
-  if (event.key === storageKey && event.newValue) receive(readStorage(storageKey, defaults));
+  if (!isRemoteAdmin && event.key === storageKey && event.newValue) receive(readStorage(storageKey, defaults));
 });
 function checkScreens() {
   for (const peer of safetyPending) {
@@ -320,6 +332,132 @@ function checkScreens() {
   updateStatus();
 }
 
+const pairingLogin = $("pair-login");
+const pairingForm = $("pair-login-form");
+const joinButton = pairingForm.querySelector('button[type="submit"]');
+const pairingInput = $("code-input");
+
+function endRemoteSession(message) {
+  const session = remoteSession;
+  remoteSession = undefined;
+  if (session) {
+    clearTimeout(session.timeout);
+    clearTimeout(session.pending?.timeout);
+    session.peer?.destroy();
+  }
+  window.speechSynthesis?.cancel();
+  remotePlaying = false;
+  $("crew").hidden = true;
+  if (seatPicker.open) seatPicker.close();
+  pairingLogin.hidden = false;
+  joinButton.disabled = false;
+  pairingInput.disabled = false;
+  $("cancel-connect").hidden = true;
+  $("pair-login-status").textContent = message;
+  pairingInput.focus();
+}
+
+function publishRemote(patch) {
+  const session = remoteSession;
+  if (!session?.approved || !session.link.open || session.pending) return false;
+  const requestId = ++remoteRequestId;
+  const command = {...patch};
+  if (command.safety) command.safety = true;
+  if (command.reset) command.reset = command.reset.startsWith("home") ? "home" : "welcome";
+  session.pending = {
+    requestId, patch,
+    timeout: setTimeout(() => {
+      if (remoteSession !== session || session.pending?.requestId !== requestId) return;
+      endRemoteSession("The passenger screen stopped responding. Get a new pairing code to reconnect.");
+    }, 8000)
+  };
+  $("command-status").textContent = "Sending to passenger screen…";
+  session.link.send({type: "command", requestId, patch: command});
+  updateStatus();
+  return true;
+}
+
+function onRemoteData(session, data) {
+  if (remoteSession !== session) return;
+  if (data?.type === "waiting") {
+    clearTimeout(session.timeout);
+    session.timeout = setTimeout(() => endRemoteSession("This request expired. Try again with a current code."), 30000);
+    $("pair-login-status").textContent = "Waiting for approval on the passenger screen…";
+    return;
+  }
+  if (data?.type === "declined") {
+    endRemoteSession("The passenger screen declined the connection.");
+    return;
+  }
+  if (data?.type === "approved" && !session.approved && routeExists(data.state?.origin, data.state?.destination)) {
+    session.approved = true;
+    clearTimeout(session.timeout);
+    edited = false;
+    completedSafety = 0;
+    safetyError = false;
+    $("command-status").textContent = "";
+    $("save-status").textContent = "";
+    pairingLogin.hidden = true;
+    $("crew").hidden = false;
+    $("crew").querySelector("h1").focus();
+  }
+  if (!session.approved || !["approved", "state"].includes(data?.type) ||
+      !routeExists(data.state?.origin, data.state?.destination)) return;
+  if (remotePlaying && !data.playing) completedSafety = data.state.safety;
+  remotePlaying = Boolean(data.playing);
+  if (data.videoError) safetyError = true;
+  if (data.requestId === session.pending?.requestId && session.pending) {
+    clearTimeout(session.pending.timeout);
+    $("command-status").textContent = data.error || "";
+    if (session.pending.patch.flight && !data.error) $("save-status").textContent = "Flight updated.";
+    session.pending = undefined;
+  }
+  receive(data.state);
+}
+
+pairingForm.onsubmit = async (event) => {
+  event.preventDefault();
+  if (remoteSession || !/^[0-9]{6}$/.test(pairingInput.value)) return;
+  const code = pairingInput.value;
+  const session = {};
+  remoteSession = session;
+  joinButton.disabled = pairingInput.disabled = true;
+  $("cancel-connect").hidden = false;
+  $("pair-login-status").textContent = "Connecting to passenger screen…";
+  session.timeout = setTimeout(() => endRemoteSession("Connection timed out. Check the code and network."), 20000);
+  try {
+    const Peer = await loadPairingPeer();
+    if (remoteSession !== session) return;
+    const peer = new Peer();
+    session.peer = peer;
+    const fail = (message) => {
+      if (remoteSession === session) endRemoteSession(message);
+    };
+    peer.on("error", (error) => fail(error.type === "peer-unavailable"
+      ? "Code not found. Generate a new code on the passenger screen."
+      : "Could not connect. Check both devices’ network and try again."));
+    peer.on("open", () => {
+      if (remoteSession !== session) return;
+      const link = peer.connect(pairingPeerId(code), {reliable: true, serialization: "json"});
+      session.link = link;
+      link.on("data", (data) => onRemoteData(session, data));
+      link.on("close", () => fail("Passenger screen disconnected. Enter a new code to reconnect."));
+      link.on("error", () => fail("Connection lost. Enter a new code to reconnect."));
+    });
+  } catch {
+    if (remoteSession === session) endRemoteSession("Could not start pairing. Try again.");
+  }
+};
+$("cancel-connect").onclick = () => endRemoteSession("Pairing cancelled.");
+$("end-remote-session").onclick = () => endRemoteSession("Disconnected from the passenger screen.");
+
 fillFlightForm();
-checkScreens();
-setInterval(checkScreens, 2000);
+if (isRemoteAdmin) {
+  pairingLogin.hidden = false;
+  $("end-remote-session").hidden = false;
+  $("display-open").hidden = true;
+} else {
+  $("crew").hidden = false;
+  checkScreens();
+  setInterval(checkScreens, 2000);
+}

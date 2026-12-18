@@ -4,12 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Garuda IFE Simulator</title>
-  <link rel="stylesheet" href="styles.css?v=cabin-1">
+  <link rel="stylesheet" href="styles.css?v=pair-1">
   <script defer src="catalog.js"></script>
   <script defer src="media.js"></script>
   <script defer src="v5-layout.js?v=cabin-1"></script>
   <script defer src="flight.js?v=cabin-1"></script>
-  <script defer src="app.js?v=cabin-1"></script>
+  <script defer src="seat-map.js?v=cabin-1"></script>
+  <script defer src="pairing.js?v=pair-1"></script>
+  <script defer src="passenger-pair.js?v=pair-1"></script>
+  <script defer src="app.js?v=pair-1"></script>
 </head>
 <body>
 <main id="screen">
@@ -82,6 +85,18 @@
   <video id="safety-video" preload="none" playsinline disablepictureinpicture disableremoteplayback tabindex="-1"></video>
 </div>
 </main>
+<dialog id="pair-dialog" aria-labelledby="pair-title">
+  <header><h2 id="pair-title">Crew controls</h2><form method="dialog"><button>Close</button></form></header>
+  <p id="pair-status" role="status"></p>
+  <output id="pair-code" aria-label="Pairing code" hidden></output>
+  <p><a id="pair-admin-link" target="_blank" rel="noopener">Open /admin</a></p>
+  <div id="pair-approval" hidden>
+    <button id="accept-pair" type="button">Approve device</button>
+    <button id="decline-pair" type="button">Decline</button>
+  </div>
+  <button id="regenerate-pair" type="button" hidden>New code</button>
+  <button id="pair-disconnect" type="button" hidden>Disconnect Admin</button>
+</dialog>
 <script>
   window.addEventListener("load", () => {
     if (document.documentElement.dataset.ifeReady !== "true") {

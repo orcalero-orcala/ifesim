@@ -347,8 +347,8 @@ function showComfort() {
   const admin = document.createElement("button");
   admin.type = "button";
   admin.className = "cabin-admin";
-  admin.textContent = words("Crew controls ↗", "Kontrol awak ↗");
-  admin.onclick = launch;
+  admin.textContent = words("Crew controls", "Kontrol awak");
+  admin.onclick = openPassengerPair;
   const aspect = document.createElement("select");
   aspect.className = "cabin-aspect";
   aspect.setAttribute("aria-label", words("Display size", "Ukuran layar"));
@@ -463,6 +463,7 @@ function updateInterrupt() {
     if (item !== pa && item !== safetyScreen) item.inert = blocked;
   }
   if (blocked) {
+    if (pairDialog.open) pairDialog.close();
     if (!wasBlocked) resumeFocus = document.activeElement;
     if (!wasBlocked && !safetyActive) notice.hidden = true;
     $("pa-title").textContent = state.pa ? "Passenger announcement in progress" : "Entertainment temporarily unavailable";
@@ -489,6 +490,7 @@ function finishSafety(error = false) {
   safetyVideo.removeAttribute("src");
   safetyVideo.load();
   updateInterrupt();
+  sendRemoteState({videoError: error});
   sendFlightMessage(adminWindow || window.opener, {type: "safety-finished", safety: safetySeen, error});
 }
 
@@ -540,6 +542,8 @@ function receive(next) {
     else { home(); welcome(); }
   }
   update();
+  sendRemoteState();
+  return true;
 }
 
 let adminWindow;
@@ -555,7 +559,7 @@ function launch() {
   }
   adminPairing ||= Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16)).join("-");
   try { sessionStorage.setItem(pairingKey, adminPairing); } catch { /* Pairing still works until reload. */ }
-  const url = new URL("admin.html", location.href);
+  const url = new URL("admin/index.html", location.href);
   url.searchParams.set("screen", adminPairing);
   adminWindow = window.open(url, "garuda-ife-admin-" + adminPairing, "popup,width=760,height=900");
   if (!adminWindow) window.alert("Allow pop-ups for Garuda IFE, then open Admin again.");

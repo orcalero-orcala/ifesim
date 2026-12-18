@@ -25,6 +25,8 @@ button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid #296ea8; outline-offset: 2px; }
 output { margin-left: .45rem; }
 #display-status, #display-error { margin: .6rem 0 0; }
+#code-input { width: 8.5rem; font-variant-numeric: tabular-nums; letter-spacing: .22em; }
+#pair-login-status { margin-top: .85rem; }
 
 @media (max-width: 420px) {
   .form-grid { grid-template-columns: 1fr; }
