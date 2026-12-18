@@ -5,6 +5,7 @@ const menu = $("menu");
 const panel = $("panel");
 const desc = $("desc");
 const cover = $("cover");
+const welcomeContent = cover.cloneNode(true);
 const notice = $("notice");
 const pa = $("pa");
 const map = $("map");
@@ -42,30 +43,28 @@ const clock = (number) => Math.floor(number / 60) + ":" + String(number % 60).pa
 const plane = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m21 3-3-1-6 7-8-2-2 2 7 4-4 5-3-1-1 2 5 3 4-5 4 6 2-1-1-9z"/></svg>';
 
 function welcome() {
+  if (cover.dataset.page !== "welcome") cover.replaceChildren(...welcomeContent.cloneNode(true).childNodes);
   cover.hidden = false;
   cover.dataset.page = "welcome";
-  cover.style.backgroundImage = "linear-gradient(transparent 45%,#001329aa),url(assets/bali.jpg)";
-  cover.innerHTML = '<span class="brand">Garuda Indonesia</span><span>Kelingking Beach, Nusa Penida, Bali</span>'
-    + '<div class="welcomeText"><strong>' + words("Welcome Onboard", "Selamat Datang") + ' ' + esc(state.seat) + '</strong>'
-    + '<div id="welcome-flight"></div><button class="welcome-continue">' + words("Touch screen or press any key to continue", "Sentuh layar atau tekan tombol untuk melanjutkan") + '</button>'
-    + '<br><small class="photo-credit">Chainwit. / Wikimedia Commons / CC BY 4.0</small></div>';
+  $("welcome-title").textContent = words("Welcome Onboard", "Selamat Datang") + " " + state.seat;
   $("welcome-flight").textContent = flightLabel();
+  const continueButton = cover.querySelector(".welcome-continue");
+  continueButton.textContent = words("Touch screen or press any key to continue", "Sentuh layar atau tekan tombol untuk melanjutkan");
+  continueButton.disabled = false;
   cover.onclick = personal;
 }
 
 function personal() {
   cover.dataset.page = "personal";
   cover.onclick = null;
-  cover.style.backgroundImage = "linear-gradient(#00294c26,#00183452),url(assets/tulamben.jpg),url(assets/bali.jpg)";
   const previews = [0, 1, 2].map(i => '<button class="skin-preview preview-' + i + (skin === i ? ' chosen' : '') + '" data-skin="' + i + '" aria-label="Skin ' + (i + 1) + '" aria-pressed="' + (skin === i) + '">'
     + '<span class="preview-flight">GA88 | CGK - AMS</span><span class="preview-title">✦ Entertainment</span>'
     + '<span class="preview-menu">' + menus.Entertainment.map(([name, index]) => '<span><svg viewBox="0 0 64 64" aria-hidden="true">' + previewIcon(index, i) + '</svg>' + esc(name) + '</span>').join("") + '</span>'
     + '<span class="preview-dock">Information　　Service</span></button>').join("");
-  cover.innerHTML = '<span class="brand">Garuda Indonesia</span><span>Tulamben, Bali</span>'
+  cover.innerHTML = '<img class="brand" src="assets/garuda-logo.svg" alt="Garuda Indonesia"><span>Tulamben, Bali</span>'
     + '<div class="personal"><h2>' + words("Personalize", "Personalisasi") + '</h2><p>' + words("Select language:", "Pilih bahasa:") + '</p>'
     + ["English", "Bahasa Indonesia"].map(name => '<button data-language="' + name + '" class="' + (lang === name ? "chosen" : "") + '" aria-pressed="' + (lang === name) + '">' + name + '</button>').join(" ")
     + '<p>' + words("Select skin:", "Pilih tema:") + '</p><div class="skins">' + previews + '</div>'
-    + '<small class="photo-credit">Tilonaut / Wikimedia Commons / CC BY 3.0</small>'
     + '<button class="orange continue" id="continue">' + words("Continue", "Lanjut") + '</button></div>';
   cover.querySelectorAll("[data-language]").forEach(button => button.onclick = () => {
     lang = button.dataset.language;
@@ -490,3 +489,4 @@ document.documentElement.lang = ipa() ? "id" : "en";
 home();
 welcome();
 update();
+document.documentElement.dataset.ifeReady = "true";

@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Garuda IFE Simulator</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=welcome-1">
   <script defer src="catalog.js"></script>
   <script defer src="media.js"></script>
   <script defer src="v5-layout.js"></script>
-  <script defer src="flight.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="flight.js?v=welcome-1"></script>
+  <script defer src="app.js?v=welcome-1"></script>
 </head>
 <body>
 <button class="adminlaunch" onclick="launch()">Admin ↗</button>
@@ -42,7 +42,16 @@
 <button class="nav" id="next">
 </button>
 </footer>
-<div id="cover" class="cover">
+<div id="cover" class="cover" data-page="welcome">
+  <img class="brand" src="assets/garuda-logo.svg" alt="Garuda Indonesia">
+  <span>Kelingking Beach, Nusa Penida, Bali</span>
+  <div class="welcomeText">
+    <strong id="welcome-title">Welcome Onboard</strong>
+    <div id="welcome-flight"></div>
+    <button class="welcome-continue" disabled>Touch screen or press any key to continue</button>
+    <p id="startup-status" role="status" hidden>IFE could not load. Reload or open index.html from the complete project folder.</p>
+    <noscript>Enable JavaScript to start the IFE simulator.</noscript>
+  </div>
 </div>
 <div id="map" class="mapview" hidden>
 </div>
@@ -57,5 +66,12 @@
   <div><p id="pa-title">Passenger announcement in progress</p></div>
 </div>
 </main>
+<script>
+  window.addEventListener("load", () => {
+    if (document.documentElement.dataset.ifeReady !== "true") {
+      document.getElementById("startup-status").hidden = false;
+    }
+  }, {once: true});
+</script>
 </body>
 </html>

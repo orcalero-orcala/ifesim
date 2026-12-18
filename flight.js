@@ -22,11 +22,16 @@ const $ = (id) => document.getElementById(id);
 const storageKey = "garuda-ife.flight.v6";
 const defaults = {flight: "GA88", seat: "22K", origin: "CGK", destination: "AMS", duration: 865, elapsed: 85, altitude: 35000, speed: 890, gate: "", pa: false, locked: false, reset: "", destinationTime: "", temperature: -52};
 const fields = ["flight", "seat", "origin", "destination", "duration", "elapsed", "altitude", "speed", "gate", "destinationTime", "temperature"];
-const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("garuda-ife.v5") : null;
+const channel = openFlightChannel();
 const messageOrigin = location.protocol === "file:" ? "null" : location.origin;
 const originForMessages = messageOrigin === "null" ? "*" : messageOrigin;
 const airportName = (code) => airports[code][0];
 const airportLabel = (code) => airportName(code) + " (" + code + ")";
+
+function openFlightChannel() {
+  if (typeof BroadcastChannel !== "function") return null;
+  try { return new BroadcastChannel("garuda-ife.v5"); } catch { return null; }
+}
 
 function readStorage(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }

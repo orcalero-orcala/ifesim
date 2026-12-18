@@ -18,5 +18,6 @@ Panel menampilkan jumlah layar penumpang yang terhubung. **Open passenger window
 
 - Foto sambutan [Kelingking Beach oleh Chainwit.](https://commons.wikimedia.org/wiki/File:Kelingking_Beach_(T-Rex_Bay)_of_Nusa_Penida,_Bali_(2025)_-_img_08.jpg) berlisensi [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Foto Personalize [The Art of the Coral Garden oleh Tilonaut](https://commons.wikimedia.org/wiki/File:The_Art_Of_The_Coral_Garden_(219415741).jpeg) berlisensi [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Foto diperkecil untuk situs.
+- Logo Garuda Indonesia berasal dari [aset SVG yang dipakai situs pemesanan Garuda Indonesia](https://www.garuda-indonesia.com/assets/logo-d08594b9.svg).
 - Peta lokal menggunakan data garis pantai [Natural Earth](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/).
 - Artwork dan cuplikan menggunakan tautan sumber di halaman detail melalui IMDb, [TVmaze](https://www.tvmaze.com/api), atau Apple. Aset katalog tersebut memerlukan internet.

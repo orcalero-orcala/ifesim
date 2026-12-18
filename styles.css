@@ -87,7 +87,7 @@ footer,.movie-mode footer{left:4%;justify-content:flex-start;gap:2cqw}
 .cover{position:absolute;inset:0;background-size:cover;background-position:center;color:white;padding:2cqw;z-index:5}
 .welcomeText{position:absolute;bottom:4%;right:4%;text-align:right;text-shadow:0 2px 5px black}
 .welcomeText strong{font-size:3.8cqw}
-.brand{float:right;font-size:2cqw}
+.brand{float:right;width:21cqw;height:auto;margin-top:1.3cqw;filter:drop-shadow(0 .1cqw .25cqw #fff9)}
 .personal{position:absolute;inset:15% 6% 5%;background:#07132cce;border-radius:1.2cqw;padding:2cqw}
 .personal h2{font-size:3.4cqw;margin:0 0 2cqw}
 .personal p{font-size:1.9cqw}
@@ -128,6 +128,8 @@ body.admin{display:block;background:#edf1f6;padding:24px;color:#24364b}
 .film img[src=""],.detail img[src=""]{visibility:hidden}
 .film{background:linear-gradient(145deg,#f8fbff,#dce6f2)}
 .cover{background-color:#07518d}
+.cover[data-page="welcome"]{background-image:linear-gradient(transparent 45%,#001329aa),url(assets/bali.jpg)}
+.cover[data-page="personal"]{background-image:linear-gradient(#00294c26,#00183452),url(assets/tulamben.jpg),url(assets/bali.jpg)}
 .adminlaunch{opacity:.65}
 .film:first-child:not(:hover){background:linear-gradient(145deg,#f8fbff,#dce6f2);color:#40516b;border-color:white}
 .film:focus,.film:hover{background:linear-gradient(#f6aa23,#e57800);color:white}
@@ -159,7 +161,8 @@ footer{bottom:2.5%;gap:1.8cqw}
 .flight span { overflow: hidden; text-overflow: ellipsis; }
 .flight svg { flex: none; width: 1.65cqw; height: 1.65cqw; }
 .welcome-continue { padding: 0; border: 0; background: none; color: white; font-size: 1.6cqw; text-shadow: inherit; }
-.photo-credit { font-size: 1.05cqw; }
+.welcome-continue:disabled { display: none; }
+#startup-status { font-size: 1.6cqw; }
 .personal button.continue { float: right; margin-top: 1cqw; }
 .skins .skin-preview { position: relative; overflow: hidden; padding: .9cqw; color: #173b59; background: radial-gradient(ellipse at 45% 65%,#cee0f6,transparent 64%),linear-gradient(110deg,#528fd1,#78a9e9 48%,#536b9f); }
 .skins .preview-1 { background: radial-gradient(ellipse at 40% 60%,#e5e5f4,transparent 65%),linear-gradient(110deg,#79a9df,#b6a5ce); }
