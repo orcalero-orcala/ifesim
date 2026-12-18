@@ -70,6 +70,7 @@ function personal() {
     lang = button.dataset.language;
     document.documentElement.lang = ipa() ? "id" : "en";
     writeStorage("garuda-ife.v5.language", lang);
+    updateFullscreenControl();
     personal();
     cover.querySelector('[data-language="' + lang + '"]').focus();
   });
@@ -304,7 +305,12 @@ function showComfort() {
     screen.style.filter = "brightness(" + range.value + "%)";
     writeStorage("garuda-ife.v5.brightness", Number(range.value));
   };
-  $("message").append(range);
+  const admin = document.createElement("button");
+  admin.type = "button";
+  admin.className = "cabin-admin";
+  admin.textContent = words("Crew controls ↗", "Kontrol awak ↗");
+  admin.onclick = launch;
+  $("message").append(range, admin);
 }
 
 function showSurvey() {
@@ -449,20 +455,56 @@ function launch() {
   if (!adminWindow) window.alert("Allow pop-ups for Garuda IFE, then open Admin again.");
 }
 
+const fullscreenToggle = $("fullscreen-toggle");
+const fullscreenStatus = $("fullscreen-status");
+
+function updateFullscreenControl() {
+  const active = Boolean(document.fullscreenElement);
+  const label = active ? words("Exit full screen", "Keluar layar penuh") : words("Full screen", "Layar penuh");
+  fullscreenToggle.setAttribute("aria-label", label);
+  fullscreenToggle.title = label + " (F)";
+  fullscreenToggle.dataset.active = active;
+  fullscreenStatus.hidden = true;
+}
+
+async function toggleFullscreen() {
+  if (!pa.hidden) return;
+  fullscreenStatus.hidden = true;
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    fullscreenStatus.textContent = words("Full screen is unavailable here.", "Layar penuh tidak tersedia di sini.");
+    fullscreenStatus.hidden = false;
+  }
+}
+
+fullscreenToggle.onclick = toggleFullscreen;
+document.addEventListener("fullscreenchange", updateFullscreenControl);
+if (document.fullscreenEnabled) $("display-controls").hidden = false;
+updateFullscreenControl();
+
 document.addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key === "F2") {
     event.preventDefault();
     launch();
     return;
   }
   if (!pa.hidden) return;
-  if (!cover.hidden && cover.dataset.page === "welcome" && !["Tab", "Shift", "Control", "Alt", "Meta", "Escape"].includes(event.key)) {
-    if (event.target.closest(".adminlaunch")) return;
+  if (event.key.toLowerCase() === "f" && document.fullscreenEnabled &&
+      !event.target.closest("input, select, textarea, [contenteditable]")) {
+    event.preventDefault();
+    if (!event.repeat) toggleFullscreen();
+    return;
+  }
+  if (!cover.hidden && cover.dataset.page === "welcome" && !["Tab", "Shift", "Control", "Alt", "Meta", "Escape"].includes(event.key) &&
+      !/^Fd+$/.test(event.key) && !event.target.closest("#fullscreen-toggle")) {
     event.preventDefault();
     personal();
     return;
   }
-  if (event.key === "Escape") back();
+  if (event.key === "Escape" && !document.fullscreenElement) back();
   if (cover.hidden && map.hidden && notice.hidden && menu.style.display !== "none" && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
     event.preventDefault();
     const items = [...menu.children];
